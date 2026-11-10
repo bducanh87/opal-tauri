@@ -769,7 +769,8 @@ async function renderDock() {
     const cur = new Float32Array(n).fill(1), tgt = new Float32Array(n).fill(1);
     const MAX = 1.32, REACH = isz * 2.4;
     let base = null, wid = null, px = null, raf = 0, last = 0;
-    const measure = () => { const mid = innerWidth / 2; wid = apps.map(a => a.offsetWidth); base = apps.map(a => { const r = a.getBoundingClientRect(); return r.left + r.width / 2 - mid; }); };
+    let barW = 1;
+    const measure = () => { const mid = innerWidth / 2; barW = plate.offsetWidth; wid = apps.map(a => a.offsetWidth); base = apps.map(a => { const r = a.getBoundingClientRect(); return r.left + r.width / 2 - mid; }); };
     const frame = now => {
       const dt = Math.min(50, now - (last || now)); last = now;
       const ease = 1 - Math.exp(-dt / 55);          // same feel at any frame rate
@@ -785,6 +786,7 @@ async function renderDock() {
       }
       // Spread: the group stays centred on the bar; each icon moves by the
       // extra width of everything to its left plus half its own.
+      plate.style.setProperty("--bx", (1 + total / barW).toFixed(4));
       let acc = -total / 2;
       for (let i = 0; i < n; i++) {
         const extra = (cur[i] - 1) * wid[i];
@@ -805,7 +807,7 @@ async function renderDock() {
     };
     const calm = () => { px = null; kick(); };
     addEventListener("pointermove", track, { passive: true }); document.documentElement.addEventListener("pointerleave", calm);
-    teardown.push(() => { removeEventListener("pointermove", track); document.documentElement.removeEventListener("pointerleave", calm); cancelAnimationFrame(raf); });
+    teardown.push(() => { removeEventListener("pointermove", track); document.documentElement.removeEventListener("pointerleave", calm); cancelAnimationFrame(raf); plate.style.removeProperty("--bx"); });
     fitDock(isz);
   }
   teardown.push(await listen("state-changed", () => render()));
