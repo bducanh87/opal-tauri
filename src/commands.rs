@@ -672,7 +672,8 @@ pub async fn wallpaper() -> Value {
             return Value::Null;
         };
         let (iw, ih) = (img.width(), img.height());
-        let small = if iw > 1600 { img.resize(1600, 1600 * ih / iw.max(1), image::imageops::FilterType::Triangle) } else { img };
+        let cap = (crate::win::screen_size().0.max(1280) as u32).min(2560);
+        let small = if iw > cap { img.resize(cap, cap * ih / iw.max(1), image::imageops::FilterType::Triangle) } else { img };
         let mut out = std::io::Cursor::new(Vec::new());
         if small.to_rgb8().write_to(&mut out, image::ImageFormat::Jpeg).is_err() {
             return Value::Null;
@@ -711,12 +712,18 @@ pub async fn open_widget_settings(app: AppHandle, id: String) -> Result<(), Stri
     if let Some(w) = app.get_webview_window("p-settings") {
         let _ = w.destroy();
     }
-    windows_mgr::open_panel(&app, "settings", &format!("panel=settings&w={id}"), (480.0, 640.0), Some(&id)).map_err(|e| e.to_string())
+    windows_mgr::open_panel(&app, "settings", &format!("panel=settings&w={id}"), (440.0, 620.0), Some(&id)).map_err(|e| e.to_string())
+}
+
+/// Spotlight-style app search, opened from the dock.
+#[tauri::command]
+pub async fn open_spotlight(app: AppHandle) -> Result<(), String> {
+    windows_mgr::open_panel(&app, "search", "panel=search", (640.0, 420.0), None).map_err(|e| e.to_string())
 }
 
 #[tauri::command]
 pub async fn open_widgets_panel(app: AppHandle) -> Result<(), String> {
-    windows_mgr::open_panel(&app, "widgets", "panel=widgets", (460.0, 820.0), Some("launcher")).map_err(|e| e.to_string())
+    windows_mgr::open_panel(&app, "widgets", "panel=widgets", (420.0, 700.0), None).map_err(|e| e.to_string())
 }
 
 /// The page reports use (pointer, keys) so the widget stays in front while

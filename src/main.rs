@@ -130,6 +130,7 @@ fn main() {
             commands::set_widget_open,
             commands::open_widget_settings,
             commands::open_widgets_panel,
+            commands::open_spotlight,
             commands::close_self,
             commands::widget_touch,
             commands::audio_levels,

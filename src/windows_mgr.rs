@@ -37,35 +37,31 @@ fn work_area(app: &AppHandle) -> (f64, f64, f64, f64) {
 
 pub fn default_placement(app: &AppHandle, id: &str) -> Placement {
     let (wx, wy, ww, wh) = work_area(app);
-    let m = 28.0;
+    // macOS-style grid: small 164, medium 348 (two small + gap), plus the
+    // 14px window margin on every side for the glass shadow.
+    let m = 22.0;
+    let (s, md) = (192.0, 376.0);
     let (w, h): (f64, f64) = match id {
-        "launcher" => (400.0, 290.0),
-        "clock" => (360.0, 240.0),
-        "notes" => (460.0, 400.0),
-        "calendar" => (340.0, 360.0),
-        "music" => (380.0, 160.0),
-        "weather" => (360.0, 250.0),
-        "system" => (340.0, 280.0),
-        "pomodoro" => (300.0, 340.0),
-        "photos" => (420.0, 300.0),
-        "lunar" => (360.0, 260.0),
-        "countdown" => (320.0, 320.0),
-        _ => (340.0, 380.0),
+        "launcher" => (560.0, 150.0),
+        "clock" | "lunar" | "todo" | "countdown" | "pomodoro" => (s, s),
+        _ => (md, s),
     };
-    let right = wx + ww - m;
+    let step = 184.0;
+    let col = |c: f64| wx + m + c * step;
+    let row = |r: f64| wy + m + r * step;
     let (x, y) = match id {
-        "launcher" => (wx + m, wy + m),
-        "clock" => (right - w, wy + m),
-        "calendar" => (right - w, wy + m + 260.0),
-        "notes" => (right - 380.0 - w, wy + m),
-        "music" => (wx + m, wy + wh - m - h),
-        "weather" => (wx + m + 420.0, wy + m),
-        "system" => (wx + m + 420.0, wy + m + 270.0),
-        "pomodoro" => (wx + ww / 2.0 - w / 2.0, wy + wh / 2.0 - h / 2.0),
-        "photos" => (wx + m, wy + m + 310.0),
-        "lunar" => (wx + ww / 2.0 - w / 2.0, wy + m),
-        "countdown" => (wx + ww / 2.0 - w / 2.0, wy + m + 280.0),
-        _ => (wx + ww / 2.0 + 200.0, wy + wh / 2.0 - h / 2.0),
+        "launcher" => (wx + ww / 2.0 - w / 2.0, wy + wh - h - 4.0),
+        "clock" => (col(0.0), row(0.0)),
+        "weather" => (col(1.0), row(0.0)),
+        "calendar" => (col(0.0), row(1.0)),
+        "lunar" => (col(2.0), row(1.0)),
+        "music" => (col(0.0), row(2.0)),
+        "todo" => (col(3.0), row(0.0)),
+        "countdown" => (col(3.0), row(1.0)),
+        "pomodoro" => (col(2.0), row(2.0)),
+        "notes" => (col(4.0), row(0.0)),
+        "system" => (col(4.0), row(1.0)),
+        _ => (col(4.0), row(2.0)),
     };
     Placement { open: starts_open(id), x: x as f32, y: y as f32, w: w as f32, h: h as f32 }
 }
@@ -110,7 +106,7 @@ pub fn open_widget(app: &AppHandle, id: &str) -> tauri::Result<()> {
         .shadow(false)
         .skip_taskbar(true)
         .resizable(true)
-        .min_inner_size(180.0, 110.0)
+        .min_inner_size(150.0, 110.0)
         .inner_size(p.w as f64, p.h as f64)
         .position(p.x as f64, p.y as f64)
         .visible(true)
@@ -345,14 +341,14 @@ pub fn setup(app: &AppHandle) -> tauri::Result<()> {
                 });
             }
             "--widgets" => {
-                let _ = open_panel(app, "widgets", "panel=widgets", (460.0, 820.0), None);
+                let _ = open_panel(app, "widgets", "panel=widgets", (420.0, 700.0), None);
             }
             "--settings" => {
-                let _ = open_panel(app, "settings", "panel=settings&w=launcher", (480.0, 640.0), Some("launcher"));
+                let _ = open_panel(app, "settings", "panel=settings&w=launcher", (440.0, 620.0), Some("launcher"));
             }
             "--widget-settings" => {
                 if let Some(id) = args.get(i + 1).filter(|id| WIDGETS.iter().any(|(w, _)| w == id)) {
-                    let _ = open_panel(app, "settings", &format!("panel=settings&w={id}"), (480.0, 640.0), Some(id));
+                    let _ = open_panel(app, "settings", &format!("panel=settings&w={id}"), (440.0, 620.0), Some(id));
                 }
             }
             _ => {}
@@ -408,7 +404,7 @@ fn tray(app: &AppHandle) -> tauri::Result<()> {
         .show_menu_on_left_click(false)
         .on_menu_event(|app, event| match event.id.as_ref() {
             "widgets" => {
-                let _ = open_panel(app, "widgets", "panel=widgets", (460.0, 820.0), None);
+                let _ = open_panel(app, "widgets", "panel=widgets", (420.0, 700.0), None);
             }
             "folder" => crate::win::open_folder(&crate::config::config_dir()),
             "ytm-show" => {
@@ -427,7 +423,7 @@ fn tray(app: &AppHandle) -> tauri::Result<()> {
         })
         .on_tray_icon_event(|tray, event| {
             if let TrayIconEvent::Click { button: MouseButton::Left, button_state: MouseButtonState::Up, .. } = event {
-                let _ = open_panel(tray.app_handle(), "widgets", "panel=widgets", (460.0, 820.0), None);
+                let _ = open_panel(tray.app_handle(), "widgets", "panel=widgets", (420.0, 700.0), None);
             }
         })
         .build(app)?;

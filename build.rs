@@ -37,6 +37,7 @@ fn main() {
         "set_widget_open",
         "open_widget_settings",
         "open_widgets_panel",
+        "open_spotlight",
         "close_self",
         "widget_touch",
         "audio_levels",

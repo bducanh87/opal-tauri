@@ -63,7 +63,8 @@
     "allow-ytm-open",
     "allow-ytm-control",
     "allow-widget-touch",
-    "allow-audio-levels"
+    "allow-audio-levels",
+    "allow-open-spotlight"
   ],
   "local": true
 }
