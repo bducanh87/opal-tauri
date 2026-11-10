@@ -164,7 +164,21 @@ function applyGlass() {
 // Widgets come in three sizes (window size, including the 14px margin).
 const SIZES = { s: [192, 192], m: [376, 192], l: [376, 376] };
 const SIZE_NAME = { s: "Nhỏ", m: "Vừa", l: "Lớn" };
-const sizeOf = () => innerWidth < 284 ? "s" : innerHeight < 284 ? "m" : "l";
+// Which standard layout suits the current frame, and how much to scale it.
+// Each layout is scaled to fit; the one covering most of the frame wins. On
+// a tie the larger layout is used only if it would not have to shrink much.
+function fit(w = innerWidth - 28, h = innerHeight - 28) {
+  let best = null;
+  for (const k of ["l", "m", "s"]) {
+    const bw = SIZES[k][0] - 28, bh = SIZES[k][1] - 28, z = Math.min(w / bw, h / bh);
+    const fill = (z * bw * z * bh) / Math.max(1, w * h);
+    const ok = z >= 0.9 || k === "s";
+    if (!best || fill > best.fill + 0.05 || (Math.abs(fill - best.fill) <= 0.05 && ok && !best.ok)) best = { k, z, fill, ok };
+  }
+  return best;
+}
+const sizeOf = () => fit().k;
+const exactSize = () => Object.keys(SIZES).find(k => Math.abs(innerWidth - SIZES[k][0]) <= 2 && Math.abs(innerHeight - SIZES[k][1]) <= 2);
 // Slide the window back inside the screen (after growing near an edge, or
 // when it was saved partly off screen).
 async function keepOnScreen(w = innerWidth, h = innerHeight) {
@@ -178,16 +192,14 @@ async function setSizeTo(k) {
   await win.setSize(new LSize(w, h));
   await keepOnScreen(w, h);
 }
-// A widget left at an odd size by an earlier version snaps to the nearest.
-async function snapSize() {
-  if (PANEL || WID === "launcher") return;
-  const k = sizeOf(), [w, h] = SIZES[k];
-  if (Math.abs(innerWidth - w) > 2 || Math.abs(innerHeight - h) > 2) await setSizeTo(k); else await keepOnScreen(w, h);
-}
-
 function sizeClasses() {
   const w = plate.offsetWidth, h = plate.offsetHeight, b = document.body.classList;
-  b.toggle("narrow", w < 250); b.toggle("wide", w >= 330); b.toggle("tall", h >= 300);
+  if (PANEL || WID === "launcher" || !w || !h) { b.toggle("narrow", w < 250); b.toggle("wide", w >= 330); b.toggle("tall", h >= 300); return; }
+  // Any size works: the best-fitting standard layout is scaled to the
+  // frame, so a widget dragged larger grows instead of leaving gaps.
+  const f = fit(w, h);
+  b.toggle("narrow", f.k === "s"); b.toggle("wide", f.k !== "s"); b.toggle("tall", f.k === "l");
+  body.style.zoom = clamp(f.z, 0.7, 3).toFixed(3);
 }
 
 // ------------------------------------------------------------- chrome --
@@ -236,7 +248,7 @@ function widgetMenu() {
     { label: `Cài đặt ${W(WID).name}…`, run: () => invoke("open_widget_settings", { id: WID }) },
     { label: "Bảng Widgets…", run: () => invoke("open_widgets_panel") },
   ];
-  if (WID !== "launcher") items.push("-", ...Object.keys(SIZES).map(k => ({ label: (sizeOf() === k ? "✓ " : "    ") + "Cỡ " + SIZE_NAME[k].toLowerCase(), run: () => setSizeTo(k) })));
+  if (WID !== "launcher") items.push("-", ...Object.keys(SIZES).map(k => ({ label: (exactSize() === k ? "✓ " : "    ") + "Cỡ " + SIZE_NAME[k].toLowerCase(), run: () => setSizeTo(k) })));
   if (WID === "launcher") items.unshift({ label: "Thêm ứng dụng hoặc tệp…", run: () => invoke("pick_and_add") }, { label: "Thêm thư mục…", run: async () => { const f = await invoke("pick_folder"); if (f) invoke("add_paths", { paths: [f] }); } }, "-");
   else items.push("-", { label: "Ẩn widget", run: () => invoke("set_widget_open", { id: WID, open: false }) });
   return items;
@@ -967,8 +979,7 @@ async function renderSettingsPanel(w) {
 (async function main() {
   const b = await invoke("boot", { widget: PANEL ? "settings" : WID });
   S = b.settings;
-  $("#grip").hidden = !PANEL;      // widgets use the three standard sizes
-  await snapSize();
+  if (!PANEL && WID !== "launcher") await keepOnScreen();
   render();
   loadWallpaper();
   setInterval(loadWallpaper, 30000);
