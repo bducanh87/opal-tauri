@@ -165,20 +165,24 @@ function applyGlass() {
 const SIZES = { s: [192, 192], m: [376, 192], l: [376, 376] };
 const SIZE_NAME = { s: "Nhỏ", m: "Vừa", l: "Lớn" };
 const sizeOf = () => innerWidth < 284 ? "s" : innerHeight < 284 ? "m" : "l";
-async function setSizeTo(k) {
-  const [w, h] = SIZES[k];
-  await win.setSize(new LSize(w, h));
-  // Growing near an edge would push the widget off screen: slide it back in.
+// Slide the window back inside the screen (after growing near an edge, or
+// when it was saved partly off screen).
+async function keepOnScreen(w = innerWidth, h = innerHeight) {
   const [pos, sf] = await Promise.all([win.outerPosition(), win.scaleFactor()]);
   const x = pos.x / sf, y = pos.y / sf;
   const nx = clamp(x, 0, Math.max(0, screen.availWidth - w)), ny = clamp(y, 0, Math.max(0, screen.availHeight - h));
   if (Math.abs(nx - x) > 1 || Math.abs(ny - y) > 1) await win.setPosition(new LPos(Math.round(nx), Math.round(ny)));
 }
+async function setSizeTo(k) {
+  const [w, h] = SIZES[k];
+  await win.setSize(new LSize(w, h));
+  await keepOnScreen(w, h);
+}
 // A widget left at an odd size by an earlier version snaps to the nearest.
 async function snapSize() {
   if (PANEL || WID === "launcher") return;
-  const [w, h] = SIZES[sizeOf()];
-  if (Math.abs(innerWidth - w) > 2 || Math.abs(innerHeight - h) > 2) await setSizeTo(sizeOf());
+  const k = sizeOf(), [w, h] = SIZES[k];
+  if (Math.abs(innerWidth - w) > 2 || Math.abs(innerHeight - h) > 2) await setSizeTo(k); else await keepOnScreen(w, h);
 }
 
 function sizeClasses() {
