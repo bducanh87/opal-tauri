@@ -165,7 +165,15 @@ function applyGlass() {
 const SIZES = { s: [192, 192], m: [376, 192], l: [376, 376] };
 const SIZE_NAME = { s: "Nhỏ", m: "Vừa", l: "Lớn" };
 const sizeOf = () => innerWidth < 284 ? "s" : innerHeight < 284 ? "m" : "l";
-async function setSizeTo(k) { await win.setSize(new LSize(SIZES[k][0], SIZES[k][1])); }
+async function setSizeTo(k) {
+  const [w, h] = SIZES[k];
+  await win.setSize(new LSize(w, h));
+  // Growing near an edge would push the widget off screen: slide it back in.
+  const [pos, sf] = await Promise.all([win.outerPosition(), win.scaleFactor()]);
+  const x = pos.x / sf, y = pos.y / sf;
+  const nx = clamp(x, 0, Math.max(0, screen.availWidth - w)), ny = clamp(y, 0, Math.max(0, screen.availHeight - h));
+  if (Math.abs(nx - x) > 1 || Math.abs(ny - y) > 1) await win.setPosition(new LPos(Math.round(nx), Math.round(ny)));
+}
 // A widget left at an odd size by an earlier version snaps to the nearest.
 async function snapSize() {
   if (PANEL || WID === "launcher") return;
