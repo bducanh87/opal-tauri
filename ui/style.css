@@ -233,23 +233,29 @@ body:not(.gs-solid) .nt-h { background: rgba(255,214,10,.84); }
 
 /* ------------------------------------------------------------------- dock */
 body.dock #plate { inset: auto; left: 50%; bottom: var(--m); transform: translateX(-50%); width: max-content; border-radius: 26px; --r: 26px; }
-body.dock #body { position: relative; inset: auto; overflow: visible; flex-direction: row; align-items: flex-end; gap: 8px; padding: 9px 12px; }
+body.dock #body { position: relative; inset: auto; overflow: visible; flex-direction: row; align-items: flex-end; gap: 9px; padding: 8px 12px; }
 body.dock #grip { display: none; }
-/* An app keeps its slot height; only its width follows the magnification,
-   and the icon itself grows upward out of the bar (as on macOS). */
-.app { --s: 1; position: relative; flex: none; width: calc(var(--isz) * var(--s)); height: var(--isz); border: 0; padding: 0; background: none; }
-.app .ic { position: absolute; left: 0; bottom: 0; width: 100%; height: calc(var(--isz) * var(--s)); display: grid; place-items: center; pointer-events: none; }
-.app .ic img, .app .letter { width: 100%; height: 100%; object-fit: contain; filter: drop-shadow(0 3px 6px rgba(0,0,0,.35)); }
-.app .letter { border-radius: 24%; display: grid; place-items: center; font-weight: 700; font-size: calc(var(--isz) * var(--s) * .44); color: #fff; text-shadow: none; }
-.app.tool .ic { border-radius: 26%; background: var(--fill); color: var(--ink); box-shadow: inset 0 0 0 .5px rgba(255,255,255,.22); }
+/* Dock icons magnify with transforms only: the slot (and the glass bar)
+   never changes size, so nothing is laid out again while the pointer
+   moves. --tx shifts an icon sideways to make room for bigger neighbours,
+   --s scales it up from its bottom edge. */
+.app { --s: 1; --tx: 0px; position: relative; flex: none; width: var(--isz); height: var(--isz); border: 0; padding: 0; background: none;
+  transform: translateX(var(--tx)); will-change: transform; }
+.app .ic { position: absolute; inset: 0; display: grid; place-items: center; pointer-events: none;
+  transform: scale(var(--s)); transform-origin: 50% 100%; will-change: transform; }
+.app .ic img, .app .letter { width: 100%; height: 100%; object-fit: contain; border-radius: 23%; filter: drop-shadow(0 2px 4px rgba(0,0,0,.3)); }
+.app .letter { border-radius: 24%; display: grid; place-items: center; font-weight: 700; font-size: calc(var(--isz) * .44); color: #fff; text-shadow: none; }
+.app.tool { width: calc(var(--isz) * .8); }
+.app.tool .ic { inset: 20% 0 0 0; border-radius: 50%; background: var(--fill); color: var(--ink); box-shadow: inset 0 0 0 .5px rgba(255,255,255,.25), inset 0 1px 0 rgba(255,255,255,.3); }
 .app.tool:hover .ic { background: var(--fill2); }
-.app.tool .i { width: 44%; height: 44%; }
+.app.tool .i { width: 46%; height: 46%; stroke-width: 1.9; }
 .app.tool.on::after { content: ""; position: absolute; bottom: -6px; left: 50%; width: 4px; height: 4px; margin-left: -2px; border-radius: 50%; background: var(--ink2); }
 .app.dragging { opacity: .35; } .app.dropl { box-shadow: -3px 0 0 var(--blue); }
-.tip { position: absolute; bottom: calc(var(--isz) * var(--s) + 14px); left: 50%; transform: translateX(-50%); padding: 3px 10px; border-radius: 7px; white-space: nowrap; font-size: 12px; color: #fff; text-shadow: none;
+.tip { position: absolute; bottom: calc(100% + 14px); left: 50%; padding: 3px 10px; border-radius: 7px; white-space: nowrap; font-size: 12px; color: #fff; text-shadow: none;
+  transform: translate(-50%, calc((1 - var(--s)) * var(--isz)));
   background: rgba(40,40,46,.9); box-shadow: 0 0 0 .5px rgba(255,255,255,.2); pointer-events: none; opacity: 0; transition: opacity .12s; z-index: 20; }
 .app:hover .tip { opacity: 1; }
-.dsep { width: 1px; align-self: stretch; margin: 4px 0; background: var(--hair); flex: none; }
+.dsep { width: 1px; align-self: stretch; margin: 6px 1px; background: var(--hair); flex: none; }
 .dropzone { position: absolute; inset: 0; border-radius: inherit; border: 2px dashed var(--ink2); background: rgba(0,0,0,.35); display: grid; place-items: center; z-index: 30; font-weight: 600; }
 
 /* launchpad (grid layout of the dock widget) */
@@ -320,3 +326,36 @@ body.no-opal .sheen, body.still .sheen, body.gs-solid .sheen { display: none; }
 body.tall .mu-now { height: 176px; }
 body.tall .cd-rows { margin-top: 14px; border-top: .5px solid var(--hair); padding-top: 10px; gap: 6px; }
 body.tall .cd-row { font-size: 12.5px; }
+
+/* --------------------------------------------- the three widget sizes */
+/* large (body.tall): layouts fill the square */
+.lu-hours { display: flex; flex-wrap: wrap; gap: 5px; margin-top: 6px; }
+.lu-hours span { padding: 3px 9px; border-radius: 999px; background: var(--fill); font-size: 11.5px; font-weight: 600; text-shadow: none; }
+body.tall .mu-now { height: 132px; }
+body.tall .mu-q .empty { margin: auto; max-width: 260px; line-height: 1.5; }
+body.narrow .mu-hint { display: none; }
+body.tall .clock { flex-direction: column; gap: 10px; padding: 16px; }
+body.tall .clock .face { height: auto; flex: 1; min-height: 0; }
+body.tall .clock .side { align-items: center; text-align: center; flex: none; }
+body.tall .clock .side .cap { display: none; }
+body.tall .cal { flex-direction: column; gap: 10px; }
+body.tall .cal .day { width: auto; flex: none; flex-direction: row; align-items: flex-end; gap: 14px; }
+body.tall .cal .day .evs { margin: 0 0 4px; flex: 1; }
+body.tall .mo { font-size: 12.5px; } body.tall .mo .d em { width: 24px; height: 24px; }
+body.tall .rings { flex: none; padding: 10px 0 4px; }
+body.tall .sysrows { display: flex; flex: 1; justify-content: center; gap: 0; font-size: 12.5px; padding: 0 8px; }
+body.tall .sysrows .row { padding: 7px 0; border-top: .5px solid var(--hair); }
+body.tall .sysnet { display: flex !important; padding: 8px 8px 2px !important; border-top: .5px solid var(--hair); }
+body.tall .tm-ring { max-height: 190px; } body.tall .tm-ring .t { font-size: 38px; } body.tall .tm .seg { display: flex; }
+body.tall .big { font-size: 56px; }
+body.tall .cd-rows { margin-top: 14px; border-top: .5px solid var(--hair); padding-top: 6px; gap: 0; }
+body.tall .cd-row { font-size: 12.5px; padding: 6px 0; } body.tall .cd-row + .cd-row { border-top: .5px solid var(--hair); }
+body.tall .rm li { padding: 5px 0; font-size: 13px; }
+
+/* small (body.narrow) fixes */
+body.narrow .wx-top { flex-direction: column; flex: 1; min-height: 0; }
+body.narrow .wx-top > div:last-child { text-align: left; margin-top: auto; }
+body.narrow .wx-top .big { font-size: 46px !important; }
+body.narrow .wx-ic { width: 22px; height: 22px; }
+body.narrow #op { display: none; }
+body.narrow .mu-now .art { cursor: pointer; }

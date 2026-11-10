@@ -161,6 +161,18 @@ function applyGlass() {
   b.toggle("no-opal", S.opalFx === false);
   sizeClasses(); buildRefraction(); placeWall();
 }
+// Widgets come in three sizes (window size, including the 14px margin).
+const SIZES = { s: [192, 192], m: [376, 192], l: [376, 376] };
+const SIZE_NAME = { s: "Nhỏ", m: "Vừa", l: "Lớn" };
+const sizeOf = () => innerWidth < 284 ? "s" : innerHeight < 284 ? "m" : "l";
+async function setSizeTo(k) { await win.setSize(new LSize(SIZES[k][0], SIZES[k][1])); }
+// A widget left at an odd size by an earlier version snaps to the nearest.
+async function snapSize() {
+  if (PANEL || WID === "launcher") return;
+  const [w, h] = SIZES[sizeOf()];
+  if (Math.abs(innerWidth - w) > 2 || Math.abs(innerHeight - h) > 2) await setSizeTo(sizeOf());
+}
+
 function sizeClasses() {
   const w = plate.offsetWidth, h = plate.offsetHeight, b = document.body.classList;
   b.toggle("narrow", w < 250); b.toggle("wide", w >= 330); b.toggle("tall", h >= 300);
@@ -212,6 +224,7 @@ function widgetMenu() {
     { label: `Cài đặt ${W(WID).name}…`, run: () => invoke("open_widget_settings", { id: WID }) },
     { label: "Bảng Widgets…", run: () => invoke("open_widgets_panel") },
   ];
+  if (WID !== "launcher") items.push("-", ...Object.keys(SIZES).map(k => ({ label: (sizeOf() === k ? "✓ " : "    ") + "Cỡ " + SIZE_NAME[k].toLowerCase(), run: () => setSizeTo(k) })));
   if (WID === "launcher") items.unshift({ label: "Thêm ứng dụng hoặc tệp…", run: () => invoke("pick_and_add") }, { label: "Thêm thư mục…", run: async () => { const f = await invoke("pick_folder"); if (f) invoke("add_paths", { paths: [f] }); } }, "-");
   else items.push("-", { label: "Ẩn widget", run: () => invoke("set_widget_open", { id: WID, open: false }) });
   return items;
@@ -325,14 +338,18 @@ async function renderLunar() {
   const WD = ["Thứ Hai", "Thứ Ba", "Thứ Tư", "Thứ Năm", "Thứ Sáu", "Thứ Bảy", "Chủ Nhật"];
   every(60000, async () => {
     const l = await invoke("lunar_today"), s = l.solar, lu = l.lunar;
-    body.innerHTML = `<div class="pad"><div class="row" style="align-items:stretch;gap:16px;flex:1;min-height:0">
-      <div class="col" style="min-width:0;flex:1"><div class="cap">Âm lịch</div><div class="big" style="margin-top:2px">${lu.day}</div>
+    const sz = sizeOf();
+    const lunarCol = `<div class="col" style="min-width:0;flex:1"><div class="cap">Âm lịch</div><div class="big" style="margin-top:2px">${lu.day}</div>
         <div style="font-weight:600;margin-top:4px">Tháng ${esc(lu.monthName)}${lu.leap ? " nhuận" : ""}</div><div class="dim" style="font-size:12px">Năm ${l.yearCanChi}</div>
-        <div class="faint mt ell" style="font-size:11px">Ngày ${l.dayCanChi}${ex.lunarShowTerm ? " · " + l.tietKhi : ""}</div></div>
-      ${document.body.classList.contains("narrow") ? "" : `<div class="col" style="flex:1;min-width:0;border-left:.5px solid var(--hair);padding-left:16px"><div class="cap" style="color:var(--ink2)">Dương lịch</div>
-        <div style="font-weight:600;margin-top:4px">${WD[s.weekday]}</div><div class="dim" style="font-size:12px">${s.day}/${s.month}/${s.year}</div>
-        <div class="dim" style="font-size:12px;margin-top:2px">Tháng ${l.monthCanChi}</div>
-        ${ex.lunarShowHours ? `<div class="faint mt" style="font-size:11px;line-height:1.4"><b style="color:var(--ink2)">Giờ hoàng đạo</b><br>${l.gioHoangDao.join(", ")}</div>` : ""}</div>`}</div></div>`;
+        ${sz === "l" ? "" : `<div class="faint mt ell" style="font-size:11px">Ngày ${l.dayCanChi}${ex.lunarShowTerm ? " · " + l.tietKhi : ""}</div>`}</div>`;
+    const solarCol = `<div class="col" style="flex:1;min-width:0;border-left:.5px solid var(--hair);padding-left:16px"><div class="cap" style="color:var(--ink2)">Dương lịch</div><div class="big" style="margin-top:2px">${s.day}</div>
+        <div style="font-weight:600;margin-top:4px">${WD[s.weekday]}</div><div class="dim" style="font-size:12px">Tháng ${s.month}, ${s.year}</div></div>`;
+    const row = (k, v) => `<div class="row" style="justify-content:space-between;padding:6px 0;border-top:.5px solid var(--hair)"><span class="dim">${k}</span><b>${v}</b></div>`;
+    body.innerHTML = sz === "s" ? `<div class="pad">${lunarCol}</div>`
+      : sz === "m" ? `<div class="pad"><div class="row" style="align-items:stretch;gap:16px;flex:1;min-height:0">${lunarCol}${solarCol}</div></div>`
+      : `<div class="pad"><div class="row" style="align-items:stretch;gap:16px">${lunarCol}${solarCol}</div>
+          <div class="col" style="margin-top:14px;font-size:12.5px">${row("Ngày", l.dayCanChi)}${row("Tháng", l.monthCanChi)}${row("Năm", l.yearCanChi)}${ex.lunarShowTerm ? row("Tiết khí", l.tietKhi) : ""}</div>
+          ${ex.lunarShowHours ? `<div class="mt" style="border-top:.5px solid var(--hair);padding-top:8px"><div class="cap" style="color:var(--ink2);font-size:10px">Giờ hoàng đạo</div><div class="lu-hours">${l.gioHoangDao.map(h => `<span>${h}</span>`).join("")}</div></div>` : ""}</div>`;
   });
 }
 
@@ -382,7 +399,8 @@ async function renderWeather() {
 // and otherwise whatever Windows reports as playing.
 async function renderMusic() {
   setAcc("--pink");
-  let snap = null, ytm = null, fetched = 0, listOpen = false, key = null;
+  let snap = null, ytm = null, fetched = 0, key = null;
+  const big = () => document.body.classList.contains("tall");
   const fmt = s => s > 0 ? `${Math.floor(s / 60)}:${pad(Math.floor(s % 60))}` : "0:00";
   const fromYtm = () => !!(ytm && ytm.title);
   const cmd = (action, value) => (fromYtm() ? invoke("ytm_control", { action, arg: value }) : invoke("media_command", { action, value }))
@@ -395,9 +413,10 @@ async function renderMusic() {
     const n = now(), q = fromYtm() ? (ytm.queue || []) : [];
     if (!n) {
       setTint("linear-gradient(160deg,#c84664,#46142d)", { onart: true });
-      body.innerHTML = `<div class="mu"><div class="mu-now"><div class="art">${IC.note}</div><div class="mu-info grow"><div><div class="cap" style="color:var(--ink2)">Nhạc</div><div class="mu-title">Chưa phát gì</div><div class="dim">Phát nhạc ở bất kỳ ứng dụng nào</div></div>
-        <div class="row"><button class="btn" id="op">Mở YouTube Music</button></div></div></div></div>`;
-      $("#op").onclick = openPlayer;
+      body.innerHTML = `<div class="mu"><div class="mu-now"><div class="art no-drag" id="oa" title="Mở YouTube Music">${IC.note}</div><div class="mu-info grow"><div><div class="cap" style="color:var(--ink2)">Nhạc</div><div class="mu-title">Chưa phát gì</div><div class="dim mu-hint">Phát nhạc ở bất kỳ ứng dụng nào</div></div>
+        <div class="row"><button class="btn" id="op">Mở YouTube Music</button></div></div></div>
+        ${big() ? `<div class="mu-q"><div class="empty" style="font-size:12px">Mở YouTube Music của Opal để nghe và xem danh sách phát ở đây.<br>Nhạc từ ứng dụng khác chỉ hiện bài đang phát.</div></div>` : ""}</div>`;
+      $("#op").onclick = $("#oa").onclick = openPlayer;
       return;
     }
     setTint(n.cover ? `url('${n.cover}') center/cover` : "linear-gradient(160deg,#c84664,#46142d)", { onart: true, blur: !!n.cover });
@@ -405,18 +424,14 @@ async function renderMusic() {
     body.innerHTML = `<div class="mu"><div class="mu-now"><div class="mu-glow"></div><div class="art" style="${n.cover ? `background-image:url('${esc(n.cover)}')` : ""}">${n.cover ? "" : IC.note}</div>
       <div class="mu-info grow"><div><div class="cap mu-cap" style="color:var(--ink2)">${esc(n.src)}<span class="wave"><i></i><i></i><i></i><i></i><i></i></span></div><div class="mu-title ell">${esc(n.title)}</div><div class="ell dim">${esc(n.artist || "")}</div></div>
         <div>${n.len > 1 ? `<div class="prog" id="seek"><i id="bar"></i></div><div class="mu-times"><span id="pos">0:00</span><span>${fmt(n.len)}</span></div>` : ""}</div>
-        <div class="mu-ctl"><button class="x" id="ox" title="Mở YouTube Music">${IC.ext}</button><button data-c="prev">${IC.prev}</button><button class="pp" data-c="play">${n.playing ? IC.pause : IC.play}</button><button data-c="next">${IC.next}</button><button class="x ${listOpen ? "on" : ""}" id="ql" title="Danh sách phát">${IC.queue}</button></div></div></div>
-      ${listOpen ? `<div class="mu-q"><div class="row" style="padding:0 6px 6px"><b class="cap" style="color:var(--ink2)">Danh sách phát</b><span class="faint" style="font-size:11px">${q.length} bài</span></div>
+        <div class="mu-ctl"><button class="x" id="ox" title="Mở YouTube Music">${IC.ext}</button><button data-c="prev">${IC.prev}</button><button class="pp" data-c="play">${n.playing ? IC.pause : IC.play}</button><button data-c="next">${IC.next}</button><button class="x ${big() ? "on" : ""}" id="ql" title="Danh sách phát">${IC.queue}</button></div></div></div>
+      ${big() ? `<div class="mu-q"><div class="row" style="padding:0 6px 6px"><b class="cap" style="color:var(--ink2)">Danh sách phát</b><span class="faint" style="font-size:11px">${q.length} bài</span></div>
         <div class="scroll">${q.length ? q.map((x, i) => `<div class="qrow ${i === cur ? "cur" : ""}" data-qi="${i}"><div class="th" style="${x.thumb ? `background-image:url('${esc(x.thumb)}')` : ""}"></div><div class="grow"><b class="ell">${esc(x.title)}</b><small class="ell">${esc([x.artist, x.duration].filter(Boolean).join(" · "))}</small></div></div>`).join("")
           : `<div class="empty" style="font-size:12px">${fromYtm() ? "Danh sách trống" : "Mở YouTube Music của Opal để xem danh sách đang nghe"}</div>`}</div></div>` : ""}</div>`;
     $$("[data-c]").forEach(b => b.onclick = () => cmd(b.dataset.c));
     $$("[data-qi]").forEach(b => b.onclick = () => cmd("queue", +b.dataset.qi));
     $("#ox").onclick = openPlayer;
-    $("#ql").onclick = async () => {
-      listOpen = !listOpen;
-      await win.setSize(new LSize(innerWidth, innerHeight + (listOpen ? 260 : -260)));
-      draw();
-    };
+    $("#ql").onclick = () => setSizeTo(big() ? "m" : "l");   // the playlist lives in the large size
     if ($("#seek")) $("#seek").onclick = e => { if (!n.seek) return; const r = e.currentTarget.getBoundingClientRect(); cmd("seek", n.start + (e.clientX - r.left) / r.width * n.len); };
     tick();
   };
@@ -513,7 +528,7 @@ async function renderCountdown() {
       ${first ? `<div class="row" style="align-items:baseline;gap:5px;margin-top:2px"><div class="big">${first.days}</div><span class="dim" style="font-weight:600">${first.days === 0 ? "hôm nay" : "ngày"}</span></div>
         <div class="ell" style="font-weight:600;margin-top:4px">${esc(first.name)}</div><div class="dim ell" style="font-size:12px">${when(first)}${first.kind === "custom" ? "" : ""}</div>`
         : `<div class="faint" style="margin-top:8px">Chưa có ngày nào</div>`}
-      <div class="cd-rows">${rest.slice(0, document.body.classList.contains("tall") ? 6 : 2).map(it => `<div class="cd-row"><span class="ell grow">${esc(it.name)}</span><span>${left(it.days)}</span>${del(it)}</div>`).join("")}</div>
+      <div class="cd-rows">${rest.slice(0, sizeOf() === "l" ? 7 : 2).map(it => `<div class="cd-row"><span class="ell grow">${esc(it.name)}</span><span>${left(it.days)}</span>${del(it)}</div>`).join("")}</div>
       ${adding ? `<div class="cd-form"><b>Thêm ngày</b><input class="tx" id="cdn" placeholder="Tên (giỗ ông, sinh nhật…)" spellcheck="false">
         <div class="row"><input class="tx" id="cdd" type="number" min="1" max="31" placeholder="Ngày"><input class="tx" id="cdm" type="number" min="1" max="12" placeholder="Tháng"></div>
         <label><input type="checkbox" id="cdl" checked> Theo âm lịch</label>
@@ -735,39 +750,49 @@ async function renderDock() {
       if (q.widget) invoke("set_widget_open", { id: q.id, open: !open[q.id] });
       else invoke("open_program", { target: q.target, kind: "file" }).catch(e => toast(String(e)));
     });
-    // Magnification, the macOS way: each icon's scale comes from the pointer's
-    // distance to its resting centre (fixed, so nothing shifts under the
-    // pointer), and scales ease toward their targets every frame.
-    const apps = $$(".app"), cur = apps.map(() => 1);
-    const MAX = 1.5, REACH = isz * 2.7;
-    let base = null, px = null, raf = 0;
-    const measure = () => {
-      const br = plate.getBoundingClientRect(), mid = br.left + br.width / 2;
-      base = apps.map(a => { const r = a.getBoundingClientRect(); return r.left + r.width / 2 - mid; });
-    };
-    const frame = () => {
-      let moving = false;
+    // Magnification, the macOS way. Each icon's scale comes from the
+    // pointer's distance to its resting centre; bigger icons push their
+    // neighbours aside. Only transforms change, eased every frame.
+    const apps = $$(".app"), n = apps.length;
+    const cur = new Float32Array(n).fill(1), tgt = new Float32Array(n).fill(1);
+    const MAX = 1.32, REACH = isz * 2.4;
+    let base = null, wid = null, px = null, raf = 0, last = 0;
+    const measure = () => { const mid = innerWidth / 2; wid = apps.map(a => a.offsetWidth); base = apps.map(a => { const r = a.getBoundingClientRect(); return r.left + r.width / 2 - mid; }); };
+    const frame = now => {
+      const dt = Math.min(50, now - (last || now)); last = now;
+      const ease = 1 - Math.exp(-dt / 55);          // same feel at any frame rate
       const mid = innerWidth / 2;
-      apps.forEach((a, i) => {
+      let moving = false, total = 0;
+      for (let i = 0; i < n; i++) {
         let t = 1;
         if (px != null) { const k = Math.max(0, 1 - Math.abs(px - (mid + base[i])) / REACH); t = 1 + (MAX - 1) * (0.5 - 0.5 * Math.cos(Math.PI * k)); }
-        cur[i] += (t - cur[i]) * 0.28;
-        if (Math.abs(t - cur[i]) > 0.003) moving = true; else cur[i] = t;
-        a.style.setProperty("--s", cur[i].toFixed(3));
-      });
-      raf = moving ? requestAnimationFrame(frame) : 0;
+        tgt[i] = t;
+        cur[i] += (t - cur[i]) * ease;
+        if (Math.abs(t - cur[i]) > 0.002) moving = true; else cur[i] = t;
+        total += (cur[i] - 1) * wid[i];
+      }
+      // Spread: the group stays centred on the bar; each icon moves by the
+      // extra width of everything to its left plus half its own.
+      let acc = -total / 2;
+      for (let i = 0; i < n; i++) {
+        const extra = (cur[i] - 1) * wid[i];
+        apps[i].style.setProperty("--tx", (acc + extra / 2).toFixed(2) + "px");
+        apps[i].style.setProperty("--s", cur[i].toFixed(4));
+        acc += extra;
+      }
+      if (moving) raf = requestAnimationFrame(frame); else { raf = 0; last = 0; }
     };
     const kick = () => { if (!raf) raf = requestAnimationFrame(frame); };
     const track = e => {
       if (S.dockMagnify === false) return;
-      if (!base) { if (cur.some(v => v !== 1)) return; measure(); }
-      // Active over the bar and the strip above it where magnified icons reach.
+      if (!base) measure();
       const r = plate.getBoundingClientRect();
-      const inside = e.clientY > r.top - isz * 0.7 && e.clientX > r.left - 8 && e.clientX < r.right + 8;
+      // Over the bar, or the strip above it where magnified icons reach.
+      const inside = e.clientY > r.top - isz * 0.75 && e.clientX > r.left - isz && e.clientX < r.right + isz;
       px = inside ? e.clientX : null; kick();
     };
     const calm = () => { px = null; kick(); };
-    addEventListener("pointermove", track); document.documentElement.addEventListener("pointerleave", calm);
+    addEventListener("pointermove", track, { passive: true }); document.documentElement.addEventListener("pointerleave", calm);
     teardown.push(() => { removeEventListener("pointermove", track); document.documentElement.removeEventListener("pointerleave", calm); cancelAnimationFrame(raf); });
     fitDock(isz);
   }
@@ -779,7 +804,7 @@ async function renderDock() {
 // wherever its bottom centre was.
 async function fitDock(isz) {
   await new Promise(r => requestAnimationFrame(r));
-  const w = Math.ceil(plate.offsetWidth + 28 + isz * 1.6), h = Math.ceil(isz * 1.5 + 18 + 28 + 40);
+  const w = Math.ceil(plate.offsetWidth + 28 + isz * 1.6), h = Math.ceil(isz * 1.36 + 16 + 28 + 40);
   if (Math.abs(innerWidth - w) < 2 && Math.abs(innerHeight - h) < 2) return;
   const [pos, sf] = await Promise.all([win.outerPosition(), win.scaleFactor()]);
   let x = pos.x / sf + (innerWidth - w) / 2, y = pos.y / sf + (innerHeight - h);
@@ -928,12 +953,14 @@ async function renderSettingsPanel(w) {
 (async function main() {
   const b = await invoke("boot", { widget: PANEL ? "settings" : WID });
   S = b.settings;
+  $("#grip").hidden = !PANEL;      // widgets use the three standard sizes
+  await snapSize();
   render();
   loadWallpaper();
   setInterval(loadWallpaper, 30000);
   win.onMoved(() => placeWall());
   let rt = 0;
-  new ResizeObserver(() => { sizeClasses(); clearTimeout(rt); rt = setTimeout(() => { buildRefraction(); placeWall(); if (!PANEL && ["lunar", "countdown"].includes(WID)) render(); }, 120); }).observe(plate);
+  new ResizeObserver(() => { sizeClasses(); clearTimeout(rt); rt = setTimeout(() => { buildRefraction(); placeWall(); if (!PANEL && ["lunar", "countdown", "music", "notes", "todo"].includes(WID)) render(); }, 120); }).observe(plate);
   matchMedia("(prefers-color-scheme: light)").addEventListener("change", applyGlass);
   // Tell Opal the widget is in use, so it stays in front until left alone.
   if (!PANEL) {
