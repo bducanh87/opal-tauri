@@ -80,6 +80,20 @@ async function updateExtras(mutate) {
 
 // ---------------------------------------------------------------- glass --
 
+// Glass colours (Opal's own palettes).
+const TINTS = [
+  { id: "none", name: "Không màu", css: "none" },
+  { id: "opal", name: "Opal", css: "radial-gradient(120% 90% at 0% 0%, #3fb8b8, transparent 60%), radial-gradient(120% 90% at 100% 10%, #c764a8, transparent 60%), radial-gradient(130% 100% at 55% 110%, #6f63e0, transparent 65%), linear-gradient(#2a2440, #2a2440)" },
+  { id: "sunset", name: "Hoàng hôn", css: "linear-gradient(160deg, #ffb066, #e0457b 55%, #5b2a86)" },
+  { id: "ocean", name: "Biển", css: "linear-gradient(160deg, #35c4e0, #1b5fc0 55%, #101a5a)" },
+  { id: "forest", name: "Rừng", css: "linear-gradient(160deg, #7be0a0, #1f8a62 55%, #0d3a30)" },
+  { id: "rose", name: "Hồng", css: "linear-gradient(160deg, #ffb0d0, #d6457e 60%, #5a1736)" },
+  { id: "violet", name: "Tím", css: "linear-gradient(160deg, #c0a8ff, #6a48d6 55%, #24145a)" },
+  { id: "gold", name: "Vàng", css: "linear-gradient(160deg, #ffe08a, #e59a2f 55%, #6a3a0c)" },
+  { id: "graphite", name: "Than", css: "linear-gradient(160deg, #6a707c, #23262d)" },
+];
+const tintOf = w => (S.widgetTint && S.widgetTint[w]) || S.glassTint || "none";
+
 const glassOf = w => (S.widgetGlass && S.widgetGlass[w]) || S.glassStyle || "clear";
 const scheme = () => { const a = S.appearance || "auto"; return a === "auto" ? (matchMedia("(prefers-color-scheme: light)").matches ? "light" : "dark") : a; };
 const curGlass = () => PANEL ? (glassOf("launcher") === "solid" ? "solid" : "tinted") : glassOf(WID);
@@ -159,6 +173,7 @@ function applyGlass() {
   b.toggle("light", gs !== "clear" && scheme() === "light");
   b.toggle("still", !!S.performanceMode);
   b.toggle("no-opal", S.opalFx === false);
+  $("#ctint").style.background = (TINTS.find(t => t.id === tintOf(PANEL ? "launcher" : WID)) || TINTS[0]).css;
   sizeClasses(); buildRefraction(); placeWall();
 }
 // Widgets come in three sizes (window size, including the 14px margin).
@@ -940,9 +955,11 @@ async function renderSettingsPanel(w) {
 
   const glass = w === "launcher"
     ? fld("Kiểu kính", seg("glassStyle", GLASS, S.glassStyle || "clear")) + fld("Giao diện", seg("appearance", [["auto", "Tự động"], ["light", "Sáng"], ["dark", "Tối"]], S.appearance || "auto"), "Áp dụng cho kính phủ màu và nền đặc")
+      + `<div class="fld" style="display:block"><label>Màu kính</label><div class="swatches" style="padding:8px 0 2px">${TINTS.map(t => `<button class="swatch ${t.id === "none" ? "none" : ""} ${(S.glassTint || "none") === t.id ? "on" : ""}" data-tint="${t.id}" title="${t.name}" style="${t.id === "none" ? "" : "background:" + t.css}"></button>`).join("")}</div></div>`
       + fld("Hiệu ứng kính", sw("fx", !S.performanceMode), "Khúc xạ ở mép và vệt sáng theo chuột")
       + fld("Viền ánh opal", sw("opalFx", S.opalFx !== false), "Viền đổi màu chạy vòng và vệt sáng lướt trên kính")
-    : fld("Kiểu kính", `<select class="tx" data-k="wg">${[["", "Theo cài đặt chung"], ...GLASS].map(([v, n]) => `<option value="${v}" ${(S.widgetGlass?.[w] || "") === v ? "selected" : ""}>${n}</option>`).join("")}</select>`);
+    : fld("Màu kính", `<select class="tx" data-k="wt">${[["", "Theo cài đặt chung"], ...TINTS.map(t => [t.id, t.name])].map(([v, n]) => `<option value="${v}" ${(S.widgetTint?.[w] || "") === v ? "selected" : ""}>${n}</option>`).join("")}</select>`)
+      + fld("Kiểu kính", `<select class="tx" data-k="wg">${[["", "Theo cài đặt chung"], ...GLASS].map(([v, n]) => `<option value="${v}" ${(S.widgetGlass?.[w] || "") === v ? "selected" : ""}>${n}</option>`).join("")}</select>`);
   const system = w === "launcher"
     ? fld("Khởi động cùng Windows", sw("startWithWindows", S.startWithWindows)) + fld("Chìm xuống nền sau (giây)", range("sinkDelay", S.sinkDelay ?? 10, 0, 30), "Widget đang dùng nằm trên các cửa sổ khác")
       + fld("Bảng nổi lên trên", sw("panelsOnTop", !!S.panelsOnTop), "Bảng Widgets và cài đặt luôn ở trên cùng") : "";
@@ -958,6 +975,7 @@ async function renderSettingsPanel(w) {
     if (k.startsWith("c.")) { const c = (await invoke("calendar_get")).config; c[k.slice(2)] = k === "c.weekStartsOn" ? +v : String(v).trim(); await invoke("calendar_save", { config: c }); return; }
     if (k.startsWith("clock.")) S.clock[k.slice(6)] = v;
     else if (k === "fx") S.performanceMode = !v;
+    else if (k === "wt") { S.widgetTint ||= {}; if (v) S.widgetTint[w] = v; else delete S.widgetTint[w]; }
     else if (k === "wg") { S.widgetGlass ||= {}; if (v) S.widgetGlass[w] = v; else delete S.widgetGlass[w]; }
     else S[k] = v;
     saveSettings(true); applyGlass();
@@ -967,6 +985,7 @@ async function renderSettingsPanel(w) {
   $$("input[type=range][data-k]").forEach(r => r.oninput = () => { r.nextElementSibling.textContent = r.value; const k = r.dataset.k; S[k] = +r.value; saveSettings(); });
   $$("select[data-k], input.tx[data-k]").forEach(i => i.onchange = () => setKey(i.dataset.k, i.type === "number" ? +i.value : i.value));
   $$("[data-qa]").forEach(c => c.onclick = () => { const id = c.dataset.qa, l = [...quickIds()], i = l.indexOf(id); if (i >= 0) l.splice(i, 1); else l.push(id); S.quickActions = l; c.classList.toggle("on", i < 0); saveSettings(true); });
+  $$("[data-tint]").forEach(b => b.onclick = () => { S.glassTint = b.dataset.tint; $$("[data-tint]").forEach(x => x.classList.toggle("on", x === b)); saveSettings(true); applyGlass(); });
   if ($("#pickf")) $("#pickf").onclick = async () => { const f = await invoke("pick_folder"); if (f) { await updateExtras(e => e.photosFolder = f); render(); } };
   if ($("#ytm")) $("#ytm").onclick = () => invoke("ytm_open");
   if ($("#hide")) $("#hide").onclick = () => { invoke("set_widget_open", { id: w, open: false }); invoke("close_self"); };

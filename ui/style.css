@@ -365,3 +365,15 @@ body.narrow .mu-now .art { cursor: pointer; }
    sideways with the icons, as a transform, so it stays cheap. */
 body.dock #body { z-index: 8; }
 body.dock .glass, body.dock .rimlight, body.dock #opalrim, body.dock #spec { transform: scaleX(var(--bx, 1)); will-change: transform; }
+
+/* ------------------------------------------------------------ glass colour */
+/* A colour wash over the glass, under a widget's own tint (weather sky,
+   album art). Stronger on tinted glass, a hint on solid. */
+.ctint { position: absolute; inset: 0; opacity: .42; transition: opacity .25s; }
+body.gs-tinted .ctint { opacity: .58; }
+body.gs-solid .ctint { opacity: .24; }
+.swatches { display: flex; flex-wrap: wrap; gap: 8px; padding: 10px 12px; }
+.swatch { width: 38px; height: 38px; border-radius: 11px; border: 0; padding: 0; position: relative; box-shadow: inset 0 0 0 .5px rgba(255,255,255,.3); }
+.swatch.none { background: var(--fill2); }
+.swatch.none::after { content: ""; position: absolute; left: 8px; right: 8px; top: 50%; height: 1.5px; background: var(--ink2); transform: rotate(-45deg); }
+.swatch.on { outline: 2px solid var(--blue); outline-offset: 2px; }
