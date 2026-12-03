@@ -699,11 +699,11 @@ function iconInto(el, path, name) {
 
 // Shortcuts after the apps: widgets (show / hide) and a few Windows tools.
 const QUICK = [
-  ...WIDGETS.filter(w => w.id !== "launcher").map(w => ({ id: w.id, name: w.name, widget: true, icon: w.icon })),
-  { id: "snip", name: "Chụp màn hình", target: "ms-screenclip:", icon: svg('<path d="M4 8V5.5A1.5 1.5 0 0 1 5.5 4H8M16 4h2.5A1.5 1.5 0 0 1 20 5.5V8M20 16v2.5a1.5 1.5 0 0 1-1.5 1.5H16M8 20H5.5A1.5 1.5 0 0 1 4 18.5V16"/><circle cx="12" cy="12" r="3"/>') },
-  { id: "taskmgr", name: "Task Manager", target: "taskmgr.exe", icon: svg('<path d="M3 12h4l2.5-6 5 12 2.5-6h4"/>') },
-  { id: "explorer", name: "File Explorer", target: "explorer.exe", icon: IC.folder },
-  { id: "winsettings", name: "Cài đặt Windows", target: "ms-settings:", icon: svg('<path d="M4 7h10M18 7h2M4 17h4M12 17h8"/><circle cx="16" cy="7" r="2"/><circle cx="10" cy="17" r="2"/>') },
+  ...WIDGETS.filter(w => w.id !== "launcher").map(w => ({ id: w.id, name: w.name, widget: true, color: w.color, icon: w.icon })),
+  { id: "snip", name: "Chụp màn hình", target: "ms-screenclip:", color: "#5856d6", icon: svg('<path d="M4 8V5.5A1.5 1.5 0 0 1 5.5 4H8M16 4h2.5A1.5 1.5 0 0 1 20 5.5V8M20 16v2.5a1.5 1.5 0 0 1-1.5 1.5H16M8 20H5.5A1.5 1.5 0 0 1 4 18.5V16"/><circle cx="12" cy="12" r="3"/>') },
+  { id: "taskmgr", name: "Task Manager", target: "taskmgr.exe", color: "#34c759", icon: svg('<path d="M3 12h4l2.5-6 5 12 2.5-6h4"/>') },
+  { id: "explorer", name: "File Explorer", target: "explorer.exe", color: "#f5b800", icon: IC.folder },
+  { id: "winsettings", name: "Cài đặt Windows", target: "ms-settings:", color: "#6e7681", icon: svg('<path d="M4 7h10M18 7h2M4 17h4M12 17h8"/><circle cx="16" cy="7" r="2"/><circle cx="10" cy="17" r="2"/>') },
 ];
 const QUICK_DEFAULT = ["notes", "calendar", "music", "todo"];
 const quickIds = () => Array.isArray(S.quickActions) ? S.quickActions : QUICK_DEFAULT;
@@ -771,11 +771,13 @@ async function renderDock() {
     searchBox($("#q"), $("#results"), has => { $("#grid").hidden = has; }, items);
   } else {
     document.body.classList.add("dock");
+    const today = new Date();
+    const calGlyph = `<span class="cal-live"><small>T${today.getMonth() + 1}</small><b>${pad(today.getDate())}</b></span>`;
     body.innerHTML = `${items.map(appHTML).join("")}${items.length ? '<div class="dsep"></div>' : ""}
-      ${quick.map(q => `<button class="app tool${q.widget ? " qw" : ""}" data-q="${q.id}"><span class="ic">${q.icon}</span><span class="tip">${esc(q.name)}</span></button>`).join("")}${quick.length ? '<div class="dsep"></div>' : ""}
-      <button class="app tool" id="ds"><span class="ic">${IC.search}</span><span class="tip">Tìm kiếm</span></button>
-      <button class="app tool" id="dw"><span class="ic">${IC.grid}</span><span class="tip">Widgets</span></button>
-      <button class="app tool" id="dg"><span class="ic">${IC.gear}</span><span class="tip">Cài đặt</span></button>`;
+      ${quick.map(q => `<button class="app tool${q.widget ? " qw" : ""}" data-q="${q.id}" style="--wc:${q.color || "#8e8e93"}"><span class="ic">${q.id === "calendar" ? calGlyph : q.icon}</span><span class="tip">${esc(q.name)}</span></button>`).join("")}${quick.length ? '<div class="dsep"></div>' : ""}
+      <button class="app tool sys" id="ds"><span class="ic">${IC.search}</span><span class="tip">Tìm kiếm</span></button>
+      <button class="app tool sys" id="dw"><span class="ic">${IC.grid}</span><span class="tip">Widgets</span></button>
+      <button class="app tool sys" id="dg"><span class="ic">${IC.gear}</span><span class="tip">Cài đặt</span></button>`;
     wire(body);
     $("#ds").onclick = () => invoke("open_spotlight");
     $("#dw").onclick = () => invoke("open_widgets_panel");
@@ -792,7 +794,7 @@ async function renderDock() {
     // Magnification, the macOS way. Each icon's scale comes from the
     // pointer's distance to its resting centre; bigger icons push their
     // neighbours aside. Only transforms change, eased every frame.
-    const apps = $$(".app"), n = apps.length;
+    const apps = $$(".app"), children = [...body.children], n = apps.length;
     const cur = new Float32Array(n).fill(1), tgt = new Float32Array(n).fill(1);
     const MAX = 1.32, REACH = isz * 2.4;
     let base = null, wid = null, px = null, raf = 0, last = 0;
@@ -811,15 +813,19 @@ async function renderDock() {
         if (Math.abs(t - cur[i]) > 0.002) moving = true; else cur[i] = t;
         total += (cur[i] - 1) * wid[i];
       }
-      // Spread: the group stays centred on the bar; each icon moves by the
-      // extra width of everything to its left plus half its own.
+      // Spread: the group stays centred on the bar; each icon (and divider)
+      // moves by the extra width of everything to its left.
       plate.style.setProperty("--bx", (1 + total / barW).toFixed(4));
-      let acc = -total / 2;
-      for (let i = 0; i < n; i++) {
-        const extra = (cur[i] - 1) * wid[i];
-        apps[i].style.setProperty("--tx", (acc + extra / 2).toFixed(2) + "px");
-        apps[i].style.setProperty("--s", cur[i].toFixed(4));
-        acc += extra;
+      let acc = -total / 2, idx = 0;
+      for (const ch of children) {
+        if (ch.classList.contains("app")) {
+          const extra = (cur[idx] - 1) * wid[idx];
+          ch.style.setProperty("--tx", (acc + extra / 2).toFixed(2) + "px");
+          ch.style.setProperty("--s", cur[idx].toFixed(4));
+          acc += extra; idx++;
+        } else if (ch.classList.contains("dsep")) {
+          ch.style.setProperty("--tx", acc.toFixed(2) + "px");
+        }
       }
       if (moving) raf = requestAnimationFrame(frame); else { raf = 0; last = 0; }
     };

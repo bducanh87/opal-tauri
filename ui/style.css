@@ -153,8 +153,8 @@ body:not(.tall) .wx-days { display: none; } body.narrow .wx-days { display: none
 .mu-title { font-size: 15px; font-weight: 700; margin-top: 3px; }
 .prog { height: 4px; border-radius: 4px; background: var(--fill2); overflow: hidden; cursor: pointer; } .prog i { display: block; width: 0; height: 100%; background: var(--ink); }
 .mu-times { display: flex; justify-content: space-between; font-size: 10.5px; color: var(--ink2); margin-top: 3px; font-variant-numeric: tabular-nums; }
-.mu-ctl { display: flex; justify-content: center; gap: 22px; align-items: center; }
-.mu-ctl button { border: 0; background: none; padding: 2px; display: grid; place-items: center; color: var(--ink); border-radius: 50%; }
+.mu-ctl { display: flex; justify-content: space-between; gap: 4px; align-items: center; }
+.mu-ctl button { border: 0; background: none; padding: 2px; display: grid; place-items: center; color: var(--ink); border-radius: 50%; flex: none; }
 .mu-ctl button:hover { background: var(--fill); }
 .mu-ctl svg { width: 22px; height: 22px; fill: currentColor; stroke: none; } .mu-ctl .pp svg { width: 28px; height: 28px; }
 .mu-ctl .x svg { width: 17px; height: 17px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
@@ -168,7 +168,7 @@ body:not(.tall) .wx-days { display: none; } body.narrow .wx-days { display: none
 .qrow .th { width: 32px; height: 32px; border-radius: 6px; flex: none; background: var(--fill) center/cover; }
 .qrow b { display: block; font-size: 12.5px; } .qrow small { font-size: 11px; color: var(--ink2); }
 body.narrow .mu-now { flex-direction: column; height: auto; flex: 1; } body.narrow .mu-now .art { height: auto; flex: 1; min-height: 0; align-self: flex-start; max-width: 100%; }
-body.narrow .mu-ctl { gap: 12px; } body.narrow .mu-ctl .x, body.narrow .mu-times, body.narrow .mu-cap { display: none; }
+body.narrow .mu-ctl { justify-content: center; gap: 12px; } body.narrow .mu-ctl .x, body.narrow .mu-times, body.narrow .mu-cap { display: none; }
 body.narrow:not(.tall) .mu-ctl { display: none; }
 
 /* ----------------------------------------------------------------- system */
@@ -245,17 +245,32 @@ body.dock #grip { display: none; }
   transform: scale(var(--s)); transform-origin: 50% 100%; will-change: transform; }
 .app .ic img, .app .letter { width: 100%; height: 100%; object-fit: contain; border-radius: 23%; filter: drop-shadow(0 2px 4px rgba(0,0,0,.3)); }
 .app .letter { border-radius: 24%; display: grid; place-items: center; font-weight: 700; font-size: calc(var(--isz) * .44); color: #fff; text-shadow: none; }
-.app.tool { width: calc(var(--isz) * .8); }
-.app.tool .ic { inset: 20% 0 0 0; border-radius: 50%; background: var(--fill); color: var(--ink); box-shadow: inset 0 0 0 .5px rgba(255,255,255,.25), inset 0 1px 0 rgba(255,255,255,.3); }
-.app.tool:hover .ic { background: var(--fill2); }
-.app.tool .i { width: 46%; height: 46%; stroke-width: 1.9; }
-.app.tool.on::after { content: ""; position: absolute; bottom: -6px; left: 50%; width: 4px; height: 4px; margin-left: -2px; border-radius: 50%; background: var(--ink2); }
+.app.tool { width: calc(var(--isz) * .92); }
+.app.tool .ic { inset: calc(var(--isz) * .04) 0; border-radius: 24%; color: #fff;
+  background: linear-gradient(155deg, color-mix(in srgb, var(--wc, #8e8e93) 88%, #fff), color-mix(in srgb, var(--wc, #8e8e93) 86%, #000));
+  box-shadow: 0 5px 12px -3px color-mix(in srgb, var(--wc, #000) 55%, rgba(0,0,0,.6)), inset 0 1px 0 rgba(255,255,255,.48), inset 0 0 0 .5px rgba(255,255,255,.25);
+  transition: opacity .16s, filter .16s, background .16s; }
+.app.qw:not(.on) .ic { opacity: .68; filter: saturate(.72); }
+.app.qw:hover .ic, .app.tool:hover .ic { opacity: 1; filter: saturate(1.1); }
+.app.tool .i { width: 48%; height: 48%; stroke-width: 1.95; filter: drop-shadow(0 1px 2px rgba(0,0,0,.25)); }
+.app.tool.on::after { content: ""; position: absolute; bottom: -6px; left: 50%; transform: translateX(-50%); width: 14px; height: 3px; border-radius: 99px;
+  background: color-mix(in srgb, var(--wc, #fff) 70%, #fff); box-shadow: 0 0 8px var(--wc, rgba(255,255,255,.8)); }
+.app.tool.sys { width: calc(var(--isz) * .78); }
+.app.tool.sys .ic { inset: 12% 0; border-radius: 50%; background: rgba(18,18,28,.36); color: #fff;
+  box-shadow: inset 0 0 0 .5px rgba(255,255,255,.32), inset 0 1px 0 rgba(255,255,255,.28); }
+.app.tool.sys:hover .ic { background: rgba(255,255,255,.24); filter: none; }
+.app.tool.sys .i { width: 46%; height: 46%; filter: drop-shadow(0 1px 2px rgba(0,0,0,.35)); }
+body.light .app.tool.sys .ic { background: rgba(0,0,0,.08); color: var(--ink); box-shadow: inset 0 0 0 .5px rgba(0,0,0,.12); }
+body.light .app.tool.sys:hover .ic { background: rgba(0,0,0,.15); }
+.cal-live { display: flex; flex-direction: column; align-items: center; justify-content: center; width: 100%; height: 100%; line-height: 1; text-shadow: none; }
+.cal-live small { font-size: calc(var(--isz) * .17); font-weight: 700; letter-spacing: .04em; opacity: .92; text-transform: uppercase; margin-bottom: 1px; }
+.cal-live b { font-size: calc(var(--isz) * .39); font-weight: 800; letter-spacing: -.03em; }
 .app.dragging { opacity: .35; } .app.dropl { box-shadow: -3px 0 0 var(--blue); }
 .tip { position: absolute; bottom: calc(100% + 14px); left: 50%; padding: 3px 10px; border-radius: 7px; white-space: nowrap; font-size: 12px; color: #fff; text-shadow: none;
   transform: translate(-50%, calc((1 - var(--s)) * var(--isz)));
   background: rgba(40,40,46,.9); box-shadow: 0 0 0 .5px rgba(255,255,255,.2); pointer-events: none; opacity: 0; transition: opacity .12s; z-index: 20; }
 .app:hover .tip { opacity: 1; }
-.dsep { width: 1px; align-self: stretch; margin: 6px 1px; background: var(--hair); flex: none; }
+.dsep { width: 1px; align-self: stretch; margin: 6px 1px; background: var(--hair); flex: none; transform: translateX(var(--tx, 0px)); will-change: transform; }
 .dropzone { position: absolute; inset: 0; border-radius: inherit; border: 2px dashed var(--ink2); background: rgba(0,0,0,.35); display: grid; place-items: center; z-index: 30; font-weight: 600; }
 
 /* launchpad (grid layout of the dock widget) */
