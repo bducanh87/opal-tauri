@@ -269,7 +269,7 @@ function widgetMenu() {
     { label: `Cài đặt ${W(WID).name}…`, run: () => invoke("open_widget_settings", { id: WID }) },
     { label: "Bảng Widgets…", run: () => invoke("open_widgets_panel") },
   ];
-  if (WID !== "launcher") items.push("-", ...Object.keys(SIZES).map(k => ({ label: (exactSize() === k ? "✓ " : "    ") + "Cỡ " + SIZE_NAME[k].toLowerCase(), run: () => setSizeTo(k) })));
+  if (WID !== "launcher") items.push("-", ...Object.keys(SIZES).map(k => ({ label: (exactSize() === k ? "✓ " : "    ") + "Cỡ " + SIZE_NAME[k].toLowerCase(), run: () => setSizeTo(k) })), { label: "Đồng bộ bề rộng theo widget này", run: () => invoke("sync_widget_widths", { width: innerWidth }).then(() => toast("Đã lưu bề rộng chuẩn & đồng bộ các widget")) }, { label: "Đặt lại mặc định", run: () => invoke("reset_layout", { id: WID }).then(() => toast("Đã đặt lại vị trí & kích thước mặc định")) });
   if (WID === "launcher") items.unshift({ label: "Thêm ứng dụng hoặc tệp…", run: () => invoke("pick_and_add") }, { label: "Thêm thư mục…", run: async () => { const f = await invoke("pick_folder"); if (f) invoke("add_paths", { paths: [f] }); } }, "-");
   else items.push("-", { label: "Ẩn widget", run: () => invoke("set_widget_open", { id: WID, open: false }) });
   return items;
@@ -288,7 +288,7 @@ function render() {
   teardown.forEach(f => f()); teardown = [];
   body.innerHTML = ""; body.removeAttribute("style");
   setTint(null);
-  document.body.classList.toggle("dock", false);
+  document.body.classList.remove("dock", "dock-v", "dock-top", "dock-left", "dock-right", "dock-autohide", "dock-hidden");
   applyGlass();
   if (PANEL === "widgets") return renderWidgetsPanel();
   if (PANEL === "settings") return renderSettingsPanel(params.get("w") || "launcher");
@@ -717,12 +717,13 @@ function accentFor(seed) {
   return "#" + A[Math.abs(h | 0) % 10].toString(16).padStart(6, "0");
 }
 const iconCache = new Map();
-function iconInto(el, path, name) {
+function iconInto(el, path, name, label) {
   const key = path + "|" + (name || "");
-  const letter = () => { el.outerHTML = `<div class="letter" style="background:linear-gradient(150deg, ${accentFor(name || path)}, #00000055)">${esc((name || "?").trim()[0]?.toUpperCase() || "?")}</div>`; };
+  const fallback = label || name || path;
+  const letter = () => { el.outerHTML = `<div class="letter" style="background:linear-gradient(150deg, ${accentFor(fallback)}, #00000055)">${esc((fallback || "?").trim()[0]?.toUpperCase() || "?")}</div>`; };
   const set = url => { if (url) el.src = url; else letter(); };
   if (iconCache.has(key)) return set(iconCache.get(key));
-  invoke("icon", { path, name }).then(u => { iconCache.set(key, u); set(u); }).catch(letter);
+  invoke("icon", { path, name }).then(u => { if (u) iconCache.set(key, u); set(u); }).catch(letter);
 }
 
 // Shortcuts after the apps: widgets (show / hide) and a few Windows tools.
@@ -783,7 +784,7 @@ async function renderDock() {
   const wire = root => {
     $$(".app[data-idx]", root).forEach(b => {
       const idx = +b.dataset.idx, it = items[idx];
-      iconInto(b.querySelector("img"), it.iconSource || it.target, it.kind === "aumid" ? it.name : null);
+      iconInto(b.querySelector("img"), it.iconSource || it.target, it.kind === "aumid" ? it.name : null, it.name);
       b.onclick = () => { if (!b.dataset.dragged) invoke("launch_item", { id: it.id }).catch(e => toast(String(e))); };
       b.oncontextmenu = e => itemMenu(e, it);
       reorderable(b, idx, root);
@@ -791,14 +792,22 @@ async function renderDock() {
   };
 
   if (grid) {
+    const cols = clamp(S.columns || 4, 3, 12);
     body.innerHTML = `<div class="lp-search">${IC.search}<input id="q" placeholder="Tìm ứng dụng" spellcheck="false"><button id="sw" title="Bảng Widgets">${IC.grid}</button><button id="sg" title="Cài đặt">${IC.gear}</button></div>
-      <div class="lp scroll"><div class="lp-grid" id="grid" style="grid-template-columns:repeat(${clamp(S.columns || 4, 3, 12)},1fr)">${items.map(appHTML).join("")}</div><div id="results"></div></div>`;
+      <div class="lp scroll"><div class="lp-grid" id="grid" style="grid-template-columns:repeat(${cols},1fr)">${items.map(appHTML).join("")}</div><div id="results"></div></div>`;
     wire(body);
     $("#sw").onclick = () => invoke("open_widgets_panel");
     $("#sg").onclick = () => invoke("open_widget_settings", { id: "launcher" });
     searchBox($("#q"), $("#results"), has => { $("#grid").hidden = has; }, items);
+    fitGrid(cols, isz, items.length);
   } else {
+    const dockPos = S.dockPosition || "bottom";
+    const vert = dockPos === "left" || dockPos === "right";
+    const autoHide = !!S.dockAutoHide;
     document.body.classList.add("dock");
+    if (dockPos === "top") document.body.classList.add("dock-top");
+    if (vert) document.body.classList.add("dock-v", dockPos === "left" ? "dock-left" : "dock-right");
+    if (autoHide) document.body.classList.add("dock-autohide", "dock-hidden");
     const today = new Date();
     const calGlyph = `<span class="cal-live"><small>T${today.getMonth() + 1}</small><b>${pad(today.getDate())}</b></span>`;
     body.innerHTML = `${items.map(appHTML).join("")}${items.length ? '<div class="dsep"></div>' : ""}
@@ -819,40 +828,42 @@ async function renderDock() {
       if (q.widget) invoke("set_widget_open", { id: q.id, open: !open[q.id] });
       else invoke("open_program", { target: q.target, kind: "file" }).catch(e => toast(String(e)));
     });
-    // Magnification, the macOS way. Each icon's scale comes from the
-    // pointer's distance to its resting centre; bigger icons push their
-    // neighbours aside. Only transforms change, eased every frame.
+    // Magnification, the macOS way (horizontal at bottom, vertical at left/right).
     const apps = $$(".app"), children = [...body.children], n = apps.length;
     const cur = new Float32Array(n).fill(1), tgt = new Float32Array(n).fill(1);
     const MAX = 1.32, REACH = isz * 2.4;
-    let base = null, wid = null, px = null, raf = 0, last = 0;
-    let barW = 1;
-    const measure = () => { const mid = innerWidth / 2; barW = plate.offsetWidth; wid = apps.map(a => a.offsetWidth); base = apps.map(a => { const r = a.getBoundingClientRect(); return r.left + r.width / 2 - mid; }); };
+    let base = null, dim = null, ptr = null, raf = 0, last = 0;
+    let barDim = 1;
+    const measure = () => {
+      const mid = (vert ? innerHeight : innerWidth) / 2;
+      barDim = Math.max(1, vert ? plate.offsetHeight : plate.offsetWidth);
+      dim = apps.map(a => vert ? a.offsetHeight : a.offsetWidth);
+      base = apps.map(a => { const r = a.getBoundingClientRect(); return (vert ? r.top + r.height / 2 : r.left + r.width / 2) - mid; });
+    };
     const frame = now => {
       const dt = Math.min(50, now - (last || now)); last = now;
-      const ease = 1 - Math.exp(-dt / 55);          // same feel at any frame rate
-      const mid = innerWidth / 2;
+      const ease = 1 - Math.exp(-dt / 55);
+      const mid = (vert ? innerHeight : innerWidth) / 2;
       let moving = false, total = 0;
       for (let i = 0; i < n; i++) {
         let t = 1;
-        if (px != null) { const k = Math.max(0, 1 - Math.abs(px - (mid + base[i])) / REACH); t = 1 + (MAX - 1) * (0.5 - 0.5 * Math.cos(Math.PI * k)); }
+        if (ptr != null) { const k = Math.max(0, 1 - Math.abs(ptr - (mid + base[i])) / REACH); t = 1 + (MAX - 1) * (0.5 - 0.5 * Math.cos(Math.PI * k)); }
         tgt[i] = t;
         cur[i] += (t - cur[i]) * ease;
         if (Math.abs(t - cur[i]) > 0.002) moving = true; else cur[i] = t;
-        total += (cur[i] - 1) * wid[i];
+        total += (cur[i] - 1) * dim[i];
       }
-      // Spread: the group stays centred on the bar; each icon (and divider)
-      // moves by the extra width of everything to its left.
-      plate.style.setProperty("--bx", (1 + total / barW).toFixed(4));
+      plate.style.setProperty(vert ? "--by" : "--bx", (1 + total / barDim).toFixed(4));
       let acc = -total / 2, idx = 0;
+      const shiftProp = vert ? "--ty" : "--tx";
       for (const ch of children) {
         if (ch.classList.contains("app")) {
-          const extra = (cur[idx] - 1) * wid[idx];
-          ch.style.setProperty("--tx", (acc + extra / 2).toFixed(2) + "px");
+          const extra = (cur[idx] - 1) * dim[idx];
+          ch.style.setProperty(shiftProp, (acc + extra / 2).toFixed(2) + "px");
           ch.style.setProperty("--s", cur[idx].toFixed(4));
           acc += extra; idx++;
         } else if (ch.classList.contains("dsep")) {
-          ch.style.setProperty("--tx", acc.toFixed(2) + "px");
+          ch.style.setProperty(shiftProp, acc.toFixed(2) + "px");
         }
       }
       if (moving) raf = requestAnimationFrame(frame); else { raf = 0; last = 0; }
@@ -862,28 +873,81 @@ async function renderDock() {
       if (S.dockMagnify === false) return;
       if (!base) measure();
       const r = plate.getBoundingClientRect();
-      // Over the bar, or the strip above it where magnified icons reach.
-      const inside = e.clientY > r.top - isz * 0.75 && e.clientX > r.left - isz && e.clientX < r.right + isz;
-      px = inside ? e.clientX : null; kick();
+      const inside = vert
+        ? (dockPos === "left" ? e.clientX < r.right + isz * 0.75 : e.clientX > r.left - isz * 0.75) && e.clientY > r.top - isz && e.clientY < r.bottom + isz
+        : (dockPos === "top" ? e.clientY < r.bottom + isz * 0.75 : e.clientY > r.top - isz * 0.75) && e.clientX > r.left - isz && e.clientX < r.right + isz;
+      ptr = inside ? (vert ? e.clientY : e.clientX) : null; kick();
     };
-    const calm = () => { px = null; kick(); };
+    const calm = () => { ptr = null; kick(); };
     addEventListener("pointermove", track, { passive: true }); document.documentElement.addEventListener("pointerleave", calm);
-    teardown.push(() => { removeEventListener("pointermove", track); document.documentElement.removeEventListener("pointerleave", calm); cancelAnimationFrame(raf); plate.style.removeProperty("--bx"); });
-    fitDock(isz);
+    teardown.push(() => { removeEventListener("pointermove", track); document.documentElement.removeEventListener("pointerleave", calm); cancelAnimationFrame(raf); plate.style.removeProperty("--bx"); plate.style.removeProperty("--by"); });
+    if (autoHide) {
+      let hideT = 0;
+      const showDock = () => { clearTimeout(hideT); document.body.classList.remove("dock-hidden"); };
+      const hideDock = () => { clearTimeout(hideT); if (!$("#menu").hidden) return; hideT = setTimeout(() => document.body.classList.add("dock-hidden"), 420); };
+      const onEnter = () => showDock();
+      const onLeave = () => hideDock();
+      document.documentElement.addEventListener("pointerenter", onEnter);
+      document.documentElement.addEventListener("pointerleave", onLeave);
+      const unPeek = await listen("dock-peek", e => { if (e.payload) showDock(); else { clearTimeout(hideT); if ($("#menu").hidden) document.body.classList.add("dock-hidden"); } });
+      teardown.push(() => { clearTimeout(hideT); document.documentElement.removeEventListener("pointerenter", onEnter); document.documentElement.removeEventListener("pointerleave", onLeave); unPeek(); });
+    }
+    fitDock(isz, dockPos);
   }
   teardown.push(await listen("state-changed", () => render()));
 }
 
-// Size the dock's window to the bar (plus room for magnification and the
-// name label) and keep it anchored: bottom centre the first time, then
-// wherever its bottom centre was.
-async function fitDock(isz) {
-  await new Promise(r => requestAnimationFrame(r));
-  const w = Math.ceil(plate.offsetWidth + 28 + isz * 1.6), h = Math.ceil(isz * 1.36 + 16 + 28 + 40);
-  if (Math.abs(innerWidth - w) < 2 && Math.abs(innerHeight - h) < 2) return;
+// Expand the window out of the flat horizontal Dock bar when switching to
+// Grid (Launchpad) mode, keeping it anchored inside the screen.
+let lastDockMode = null;
+async function fitGrid(cols, isz, count) {
+  const switched = lastDockMode === "dock";
+  lastDockMode = "grid";
+  if (!switched && innerHeight >= 220) return;
+  const rows = Math.max(2, Math.ceil(Math.max(1, count) / cols));
+  const rowH = isz + (S.showLabels !== false ? 36 : 20);
+  const w = Math.round(clamp(cols * (isz + 46) + 56, 360, 720));
+  const h = Math.round(clamp(rows * rowH + 108, 250, 560));
   const [pos, sf] = await Promise.all([win.outerPosition(), win.scaleFactor()]);
-  let x = pos.x / sf + (innerWidth - w) / 2, y = pos.y / sf + (innerHeight - h);
-  if (!S.dockPlaced) { x = (screen.availWidth - w) / 2; y = screen.availHeight - h - 4; S.dockPlaced = true; saveSettings(true); }
+  const cx = pos.x / sf + innerWidth / 2;
+  const by = pos.y / sf + innerHeight;
+  const x = clamp(cx - w / 2, 8, Math.max(8, screen.availWidth - w - 8));
+  const y = clamp(by - h, 8, Math.max(8, screen.availHeight - h - 8));
+  await win.setSize(new LSize(w, h));
+  await win.setPosition(new LPos(Math.round(x), Math.round(y)));
+  buildRefraction(); placeWall();
+}
+
+// Size the dock's window to the bar (horizontal at bottom, or vertical at
+// left/right edge) and keep it anchored neatly.
+let lastDockPos = null;
+async function fitDock(isz, dockPos = "bottom") {
+  const modeChanged = lastDockMode === "grid" || (lastDockPos && lastDockPos !== dockPos);
+  lastDockMode = "dock";
+  lastDockPos = dockPos;
+  await new Promise(r => requestAnimationFrame(r));
+  const vert = dockPos === "left" || dockPos === "right";
+  const w = vert ? Math.ceil(isz * 1.36 + 16 + 28 + 110) : Math.ceil(plate.offsetWidth + 28 + isz * 1.6);
+  const h = vert ? Math.min(screen.availHeight - 16, Math.ceil(plate.offsetHeight + 28 + isz * 1.6)) : Math.ceil(isz * 1.36 + 16 + 28 + 40);
+  if (!modeChanged && Math.abs(innerWidth - w) < 2 && Math.abs(innerHeight - h) < 2) return;
+  const [pos, sf] = await Promise.all([win.outerPosition(), win.scaleFactor()]);
+  let x, y;
+  if (vert) {
+    x = dockPos === "left" ? 4 : Math.max(4, screen.availWidth - w - 4);
+    y = modeChanged || !S.dockPlaced
+      ? Math.max(8, (screen.availHeight - h) / 2)
+      : clamp(pos.y / sf + (innerHeight - h) / 2, 8, Math.max(8, screen.availHeight - h - 8));
+  } else {
+    x = modeChanged || !S.dockPlaced
+      ? (screen.availWidth - w) / 2
+      : clamp(pos.x / sf + (innerWidth - w) / 2, 4, Math.max(4, screen.availWidth - w - 4));
+    y = dockPos === "top"
+      ? 4
+      : (modeChanged || !S.dockPlaced
+        ? screen.availHeight - h - 4
+        : clamp(pos.y / sf + (innerHeight - h), 4, Math.max(4, screen.availHeight - h - 4)));
+  }
+  if (!S.dockPlaced) { S.dockPlaced = true; saveSettings(true); }
   await win.setSize(new LSize(w, h));
   await win.setPosition(new LPos(Math.round(x), Math.round(y)));
   buildRefraction(); placeWall();
@@ -903,7 +967,7 @@ function searchBox(input, box, onToggle, pinnedItems, { closeOnOpen = false } = 
       const r = document.createElement("div");
       r.className = "res" + (i === 0 ? " sel" : "");
       r.innerHTML = `<img alt=""><div class="grow ell">${esc(p.name)}</div>${pinned.has(p.target.toLowerCase()) ? "" : `<button class="rb sm" title="Ghim vào Dock">${IC.pin}</button>`}`;
-      iconInto(r.querySelector("img"), p.icon_path, p.kind === "aumid" ? p.name : null);
+      iconInto(r.querySelector("img"), p.icon_path, p.kind === "aumid" ? p.name : null, p.name);
       r.onclick = e => {
         if (e.target.closest("button")) { invoke("pin_program", { name: p.name, target: p.target, kind: p.kind, iconPath: p.icon_path }); e.target.closest("button").remove(); return; }
         invoke("open_program", { target: p.target, kind: p.kind }).catch(err => toast(String(err)));
@@ -944,10 +1008,11 @@ async function renderWidgetsPanel() {
   document.body.classList.add("panel");
   const list = await invoke("widgets_list");
   const open = Object.fromEntries(list.map(w => [w.id, w.open]));
-  body.innerHTML = `<div class="pn"><div class="pn-h"><h2>Widgets</h2><button class="rb" id="x" title="Đóng">${IC.close}</button></div>
-    <div class="pn-b scroll"><div class="grp">${WIDGETS.map(w => `<div class="fld wrow"><div class="ic" style="background:${w.color}">${w.icon}</div><label>${esc(w.name)}</label>
+  body.innerHTML = `<div class="pn"><div class="pn-h"><div class="pn-ic" style="--wc:#5856d6">${IC.grid}</div><div class="pn-t"><h2>Widgets</h2><small>Bật, tắt và sắp xếp widget trên desktop</small></div><button class="btn sm" id="rst" title="Đặt lại vị trí & kích thước mặc định cho tất cả widget">Đặt lại</button><button class="rb" id="x" title="Đóng">${IC.close}</button></div>
+    <div class="pn-b scroll"><div class="grp">${WIDGETS.map(w => `<div class="fld wrow"><div class="ic" style="--wc:${w.color}">${w.icon}</div><label>${esc(w.name)}</label>
       <button class="rb sm" data-s="${w.id}" title="Cài đặt">${IC.gear}</button><button class="sw ${open[w.id] ? "on" : ""}" data-w="${w.id}"></button></div>`).join("")}</div></div>
-    <div class="pn-f"><button class="btn" id="all">Hiện tất cả</button><button class="btn" id="none">Ẩn tất cả</button><span class="grow"></span><button class="btn" id="cfg">Thư mục dữ liệu</button><button class="btn" id="quit">Thoát Opal</button></div></div>`;
+    <div class="pn-f"><button class="btn" id="all">Hiện tất cả</button><button class="btn" id="none">Ẩn tất cả</button><span class="grow"></span><button class="btn" id="cfg">Dữ liệu</button><button class="btn danger" id="quit">Thoát</button></div></div>`;
+  $("#rst").onclick = () => invoke("reset_layout", { id: null }).then(() => toast("Đã đặt lại bố cục mặc định"));
   $$("[data-w]").forEach(b => b.onclick = () => { b.classList.toggle("on"); invoke("set_widget_open", { id: b.dataset.w, open: b.classList.contains("on") }); });
   $$("[data-s]").forEach(b => b.onclick = () => invoke("open_widget_settings", { id: b.dataset.s }));
   const setAll = o => Promise.all(WIDGETS.map(w => invoke("set_widget_open", { id: w.id, open: o })));
@@ -972,9 +1037,10 @@ async function renderSettingsPanel(w) {
 
   let own = "";
   if (w === "launcher") own = fld("Kiểu", seg("dockLayout", [["dock", "Thanh Dock"], ["grid", "Lưới"]], S.dockLayout === "grid" ? "grid" : "dock"))
+    + (S.dockLayout !== "grid" ? fld("Vị trí", seg("dockPosition", [["top", "Trên"], ["bottom", "Dưới"], ["left", "Trái"], ["right", "Phải"]], S.dockPosition || "bottom")) : "")
     + fld("Cỡ icon", range("iconSize", clamp(S.iconSize || 48, 36, 64), 36, 64))
     + (S.dockLayout === "grid" ? fld("Số cột", range("columns", clamp(S.columns || 4, 3, 12), 3, 12)) + fld("Hiện tên", sw("showLabels", S.showLabels !== false))
-      : fld("Phóng to khi rê chuột", sw("dockMagnify", S.dockMagnify !== false)));
+      : fld("Phóng to khi rê chuột", sw("dockMagnify", S.dockMagnify !== false)) + fld("Tự động ẩn", sw("dockAutoHide", !!S.dockAutoHide), "Ẩn sát cạnh màn hình, rê chuột vào mép để hiện"));
   if (w === "clock") own = fld("Kiểu", seg("clockStyle", [["analog", "Kim"], ["digital", "Số"]], S.clockStyle === "digital" ? "digital" : "analog")) + fld("12 giờ", sw("clock.hour12", S.clock.hour12)) + fld("Hiện giây", sw("clock.showSeconds", S.clock.showSeconds))
     + fld("Múi giờ", `<select class="tx" data-k="clock.timeZone">${TIMEZONES.map(z => `<option value="${z}" ${S.clock.timeZone === z ? "selected" : ""}>${z === "local" ? "Giờ máy" : z}</option>`).join("")}</select>`);
   if (w === "calendar") own = fld("Link lịch ICS", `<input class="tx" type="text" data-k="c.icsUrl" value="${esc(cal.icsUrl)}" placeholder="https://…/basic.ics">`, "Google Calendar hoặc Outlook")
@@ -998,9 +1064,13 @@ async function renderSettingsPanel(w) {
     ? fld("Khởi động cùng Windows", sw("startWithWindows", S.startWithWindows)) + fld("Chìm xuống nền sau (giây)", range("sinkDelay", S.sinkDelay ?? 10, 0, 30), "Widget đang dùng nằm trên các cửa sổ khác")
       + fld("Bảng nổi lên trên", sw("panelsOnTop", !!S.panelsOnTop), "Bảng Widgets và cài đặt luôn ở trên cùng") : "";
 
-  body.innerHTML = `<div class="pn"><div class="pn-h"><div class="wrow"><div class="ic" style="background:${W(w).color}">${W(w).icon}</div></div><h2>${esc(W(w).name)}</h2><button class="rb" id="x" title="Đóng">${IC.close}</button></div>
-    <div class="pn-b scroll">${grp(W(w).name, own)}
-      ${w === "launcher" ? `<h3>Gọi nhanh trên Dock</h3><div class="grp"><div class="chips">${QUICK.map(q => `<button class="chip ${quickIds().includes(q.id) ? "on" : ""}" data-qa="${q.id}">${q.icon}${esc(q.name)}</button>`).join("")}</div></div>` : ""}
+  const wChips = QUICK.filter(q => q.widget);
+  const tChips = QUICK.filter(q => !q.widget);
+  const chipBtn = q => `<button class="chip ${quickIds().includes(q.id) ? "on" : ""}" data-qa="${q.id}" style="--wc:${q.color || "#0a84ff"}">${q.icon}<span>${esc(q.name)}</span></button>`;
+
+  body.innerHTML = `<div class="pn"><div class="pn-h"><div class="pn-ic" style="--wc:${W(w).color}">${W(w).icon}</div><div class="pn-t"><h2>${esc(W(w).name)}</h2><small>${w === "launcher" ? "Cài đặt chung & Thanh Dock" : "Cài đặt riêng của widget"}</small></div><button class="rb" id="x" title="Đóng">${IC.close}</button></div>
+    <div class="pn-b scroll">${grp(w === "launcher" ? "Hiển thị Dock" : "Tuỳ chọn", own)}
+      ${w === "launcher" ? `<h3>Gọi nhanh trên Dock</h3><div class="grp chip-grp"><div class="chip-sub">Widgets</div><div class="chips">${wChips.map(chipBtn).join("")}</div><div class="chip-sub sep">Công cụ Windows</div><div class="chips">${tChips.map(chipBtn).join("")}</div></div>` : ""}
       ${grp(w === "launcher" ? "Kính (mọi widget)" : "Kính", glass)}${grp("Hệ thống", system)}</div>
     <div class="pn-f">${w === "launcher" ? `<button class="btn" id="wp">Bảng Widgets…</button>` : `<button class="btn" id="hide">Ẩn widget</button>`}<span class="grow"></span><button class="btn pri" id="done">Xong</button></div></div>`;
 

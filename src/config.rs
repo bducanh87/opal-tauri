@@ -626,6 +626,9 @@ pub struct Placement {
 #[derive(Clone, Debug, Serialize, Deserialize, Default)]
 #[serde(default)]
 pub struct Layout {
+    /// Uniform width template for newly added widgets (except App Dock).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub default_width: Option<f32>,
     pub widgets: BTreeMap<String, Placement>,
 }
 

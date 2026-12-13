@@ -35,33 +35,40 @@ fn work_area(app: &AppHandle) -> (f64, f64, f64, f64) {
     }
 }
 
+pub const DEFAULT_WIDGET_WIDTH: f64 = 376.0;
+
 pub fn default_placement(app: &AppHandle, id: &str) -> Placement {
     let (wx, wy, ww, wh) = work_area(app);
-    // macOS-style grid: small 164, medium 348 (two small + gap), plus the
-    // 14px window margin on every side for the glass shadow.
+    // All newly added widgets share the same uniform width (template default_width
+    // or 376px), so adding widgets keeps columns visually aligned.
+    let template_w = {
+        let st = app.state::<AppState>();
+        let store = st.0.lock().unwrap();
+        store.layout.default_width.map(|w| (w as f64).clamp(180.0, 900.0)).unwrap_or(DEFAULT_WIDGET_WIDTH)
+    };
     let m = 22.0;
-    let (s, md) = (192.0, 376.0);
+    let h_std = 192.0;
     let (w, h): (f64, f64) = match id {
         "launcher" => (560.0, 150.0),
-        "clock" | "lunar" | "todo" | "countdown" | "pomodoro" => (s, s),
-        _ => (md, s),
+        _ => (template_w, h_std),
     };
-    let step = 184.0;
-    let col = |c: f64| wx + m + c * step;
-    let row = |r: f64| wy + m + r * step;
+    let step_x = template_w + 12.0;
+    let step_y = h_std + 12.0;
+    let col = |c: f64| (wx + m + c * step_x).min(wx + ww - w - m).max(wx + m);
+    let row = |r: f64| (wy + m + r * step_y).min(wy + wh - h - m).max(wy + m);
     let (x, y) = match id {
         "launcher" => (wx + ww / 2.0 - w / 2.0, wy + wh - h - 4.0),
         "clock" => (col(0.0), row(0.0)),
         "weather" => (col(1.0), row(0.0)),
         "calendar" => (col(0.0), row(1.0)),
-        "lunar" => (col(2.0), row(1.0)),
+        "lunar" => (col(1.0), row(1.0)),
         "music" => (col(0.0), row(2.0)),
-        "todo" => (col(3.0), row(0.0)),
-        "countdown" => (col(3.0), row(1.0)),
-        "pomodoro" => (col(2.0), row(2.0)),
-        "notes" => (col(4.0), row(0.0)),
-        "system" => (col(4.0), row(1.0)),
-        _ => (col(4.0), row(2.0)),
+        "todo" => (col(1.0), row(2.0)),
+        "countdown" => (col(2.0), row(0.0)),
+        "pomodoro" => (col(2.0), row(1.0)),
+        "notes" => (col(2.0), row(2.0)),
+        "system" => (col(3.0), row(0.0)),
+        _ => (col(3.0), row(1.0)),
     };
     Placement { open: starts_open(id), x: x as f32, y: y as f32, w: w as f32, h: h as f32 }
 }
@@ -92,14 +99,33 @@ fn attach_to_desktop(win: &WebviewWindow) {
     }
 }
 
+/// Timestamp when each widget window was created, so spurious initial
+/// Moved/Resized events from Windows DPI scaling do not overwrite the saved template.
+static OPENED_AT: std::sync::Mutex<Option<std::collections::HashMap<String, std::time::Instant>>> = std::sync::Mutex::new(None);
+
+fn mark_opened(lbl: &str) {
+    OPENED_AT.lock().unwrap().get_or_insert_with(Default::default).insert(lbl.to_string(), std::time::Instant::now());
+}
+
+fn recently_opened(lbl: &str) -> bool {
+    OPENED_AT
+        .lock()
+        .unwrap()
+        .as_ref()
+        .and_then(|m| m.get(lbl))
+        .is_some_and(|t| t.elapsed() < Duration::from_millis(600))
+}
+
 pub fn open_widget(app: &AppHandle, id: &str) -> tauri::Result<()> {
-    if let Some(w) = app.get_webview_window(&label(id)) {
+    let lbl = label(id);
+    if let Some(w) = app.get_webview_window(&lbl) {
         let _ = w.show();
         return Ok(());
     }
     let p = placement(app, id);
+    mark_opened(&lbl);
     let name = WIDGETS.iter().find(|w| w.0 == id).map(|w| w.1).unwrap_or(id);
-    let win = WebviewWindowBuilder::new(app, label(id), WebviewUrl::App(format!("index.html?w={id}").into()))
+    let win = WebviewWindowBuilder::new(app, lbl, WebviewUrl::App(format!("index.html?w={id}").into()))
         .title(format!("Opal · {name}"))
         .transparent(true)
         .decorations(false)
@@ -160,7 +186,9 @@ pub fn set_open(app: &AppHandle, id: &str, open: bool) {
         let st = app.state::<AppState>();
         let mut store = st.0.lock().unwrap();
         store.layout.widgets.insert(id.to_string(), Placement { open, ..p });
-        store.layout_dirty = true;
+        if !crate::config::write_json(&layout_file(), &store.layout) {
+            store.layout_dirty = true;
+        }
     }
     if open {
         let _ = open_widget(app, id);
@@ -168,6 +196,79 @@ pub fn set_open(app: &AppHandle, id: &str, open: bool) {
         let _ = w.destroy();
     }
     let _ = tauri::Emitter::emit(app, "widgets-changed", ());
+}
+
+/// Apply one uniform width to every open widget (except App Dock) and save
+/// it as the default width template for newly added widgets.
+pub fn sync_widget_widths(app: &AppHandle, width: f64) {
+    let w = width.clamp(180.0, 900.0).round();
+    let targets: Vec<(String, f64)> = {
+        let st = app.state::<AppState>();
+        let mut store = st.0.lock().unwrap();
+        store.layout.default_width = Some(w as f32);
+        let mut out = Vec::new();
+        for (id, p) in store.layout.widgets.iter_mut() {
+            if id == "launcher" {
+                continue;
+            }
+            p.w = w as f32;
+            if p.open {
+                out.push((id.clone(), p.h as f64));
+            }
+        }
+        if !crate::config::write_json(&layout_file(), &store.layout) {
+            store.layout_dirty = true;
+        }
+        out
+    };
+    for (id, h) in targets {
+        let lbl = label(&id);
+        if let Some(win) = app.get_webview_window(&lbl) {
+            mark_opened(&lbl);
+            let _ = win.set_size(LogicalSize::new(w, h));
+        }
+    }
+}
+
+/// Reset one widget (when `id` is Some) or all widgets + default width template
+/// back to their default uniform-width layout, preserving open/closed state.
+pub fn reset_layout(app: &AppHandle, id: Option<&str>) {
+    let ids: Vec<&str> = match id {
+        Some(one) => vec![one],
+        None => WIDGETS.iter().map(|(w, _)| *w).filter(|w| *w != "launcher").collect(),
+    };
+    if id.is_none() {
+        let st = app.state::<AppState>();
+        st.0.lock().unwrap().layout.default_width = None;
+    }
+    let mut updates: Vec<(String, Placement)> = Vec::new();
+    for wid in ids {
+        let was_open = is_open(app, wid);
+        let mut p = default_placement(app, wid);
+        p.open = was_open;
+        updates.push((wid.to_string(), p));
+    }
+    {
+        let st = app.state::<AppState>();
+        let mut store = st.0.lock().unwrap();
+        for (wid, p) in &updates {
+            store.layout.widgets.insert(wid.clone(), *p);
+        }
+        if !crate::config::write_json(&layout_file(), &store.layout) {
+            store.layout_dirty = true;
+        }
+    }
+    for (wid, p) in updates {
+        if !p.open {
+            continue;
+        }
+        let lbl = label(&wid);
+        if let Some(win) = app.get_webview_window(&lbl) {
+            mark_opened(&lbl);
+            let _ = win.set_size(LogicalSize::new(p.w as f64, p.h as f64));
+            let _ = win.set_position(LogicalPosition::new(p.x as f64, p.y as f64));
+        }
+    }
 }
 
 /// A panel window (widget settings / widgets manager): normal focusable
@@ -269,6 +370,9 @@ pub fn on_window_event(window: &Window, event: &WindowEvent) {
     }
     match event {
         WindowEvent::Moved(_) | WindowEvent::Resized(_) => {
+            if recently_opened(&lbl) {
+                return;
+            }
             let scale = window.scale_factor().unwrap_or(1.0);
             let (Ok(pos), Ok(size)) = (window.outer_position(), window.inner_size()) else { return };
             if size.width < 50 {
@@ -278,11 +382,18 @@ pub fn on_window_event(window: &Window, event: &WindowEvent) {
             let size: LogicalSize<f64> = size.to_logical(scale);
             let st = app.state::<AppState>();
             let mut store = st.0.lock().unwrap();
-            store.layout.widgets.insert(
-                id.to_string(),
-                Placement { open: true, x: pos.x as f32, y: pos.y as f32, w: size.width as f32, h: size.height as f32 },
-            );
-            store.layout_dirty = true;
+            let next = Placement {
+                open: true,
+                x: pos.x.round() as f32,
+                y: pos.y.round() as f32,
+                w: size.width.round() as f32,
+                h: size.height.round() as f32,
+            };
+            let changed = store.layout.widgets.get(id).copied() != Some(next);
+            if changed {
+                store.layout.widgets.insert(id.to_string(), next);
+                store.layout_dirty = true;
+            }
         }
         WindowEvent::CloseRequested { .. } => {
             // Alt+F4 on a focused widget hides it. Closes the user did not
@@ -381,6 +492,62 @@ pub fn setup(app: &AppHandle) -> tauri::Result<()> {
         if store.layout_dirty {
             if crate::config::write_json(&layout_file(), &store.layout) {
                 store.layout_dirty = false;
+            }
+        }
+    });
+    // Global edge watcher for Auto-hide Dock: reveals the Dock when the mouse
+    // reaches its screen edge (even over other windows) and hides it after leaving.
+    let app3 = app.clone();
+    std::thread::spawn(move || {
+        let mut shown = false;
+        let mut left_at: Option<std::time::Instant> = None;
+        loop {
+            let (auto_hide, pos_name) = {
+                let st = app3.state::<AppState>();
+                let store = st.0.lock().unwrap();
+                let ex = &store.state.settings.extra;
+                let grid = ex.get("dockLayout").and_then(serde_json::Value::as_str) == Some("grid");
+                let ah = !grid && ex.get("dockAutoHide").and_then(serde_json::Value::as_bool).unwrap_or(false);
+                let pos = ex.get("dockPosition").and_then(serde_json::Value::as_str).unwrap_or("bottom").to_string();
+                (ah, pos)
+            };
+            if !auto_hide {
+                if shown {
+                    shown = false;
+                    left_at = None;
+                }
+                std::thread::sleep(Duration::from_millis(400));
+                continue;
+            }
+            std::thread::sleep(Duration::from_millis(75));
+            let Some(win) = app3.get_webview_window("w-launcher") else { continue };
+            let (Some((cx, cy)), Some((wx, wy, ww, wh))) = (crate::win::cursor_pos(), crate::win::work_area()) else { continue };
+            let (Ok(wpos), Ok(wsize)) = (win.outer_position(), win.outer_size()) else { continue };
+            let edge = 8;
+            let at_edge = match pos_name.as_str() {
+                "top" => cy <= wy + edge && cx >= wpos.x - 20 && cx <= wpos.x + wsize.width as i32 + 20,
+                "left" => cx <= wx + edge && cy >= wpos.y - 20 && cy <= wpos.y + wsize.height as i32 + 20,
+                "right" => cx >= wx + ww - edge && cy >= wpos.y - 20 && cy <= wpos.y + wsize.height as i32 + 20,
+                _ => cy >= wy + wh - edge && cx >= wpos.x - 20 && cx <= wpos.x + wsize.width as i32 + 20,
+            };
+            let inside = cx >= wpos.x - 16 && cx <= wpos.x + wsize.width as i32 + 16 && cy >= wpos.y - 16 && cy <= wpos.y + wsize.height as i32 + 16;
+            if at_edge || (shown && inside) {
+                left_at = None;
+                if !shown {
+                    shown = true;
+                    touch("w-launcher");
+                    if let Ok(h) = win.hwnd() {
+                        crate::win::raise(h.0 as isize);
+                    }
+                    let _ = tauri::Emitter::emit_to(&app3, "w-launcher", "dock-peek", true);
+                }
+            } else if shown {
+                let since = *left_at.get_or_insert_with(std::time::Instant::now);
+                if since.elapsed() >= Duration::from_millis(450) {
+                    shown = false;
+                    left_at = None;
+                    let _ = tauri::Emitter::emit_to(&app3, "w-launcher", "dock-peek", false);
+                }
             }
         }
     });

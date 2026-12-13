@@ -259,6 +259,32 @@ pub fn reveal_item(st: State<AppState>, id: String) {
     }
 }
 
+/// Dedicated STA worker thread for Shell icon extraction so `SHCreateItemFromParsingName`
+/// never fails on Tokio blocking threads that were initialized as MTA.
+fn extract_icon_png(path: String) -> Option<String> {
+    use std::sync::{OnceLock, mpsc};
+    static TX: OnceLock<mpsc::Sender<(String, mpsc::SyncSender<Option<String>>)>> = OnceLock::new();
+    let tx = TX.get_or_init(|| {
+        let (tx, rx) = mpsc::channel::<(String, mpsc::SyncSender<Option<String>>)>();
+        std::thread::spawn(move || {
+            crate::win::com_init();
+            while let Ok((p, reply)) = rx.recv() {
+                let url = crate::win::extract_icon(&p, 96).and_then(|(w, h, rgba)| {
+                    let img = image::RgbaImage::from_raw(w as u32, h as u32, rgba)?;
+                    let mut out = std::io::Cursor::new(Vec::new());
+                    img.write_to(&mut out, image::ImageFormat::Png).ok()?;
+                    Some(format!("data:image/png;base64,{}", b64(&out.into_inner())))
+                });
+                let _ = reply.send(url);
+            }
+        });
+        tx
+    });
+    let (rtx, rrx) = mpsc::sync_channel(1);
+    tx.send((path, rtx)).ok()?;
+    rrx.recv().ok().flatten()
+}
+
 /// Icon for an item / program as a PNG data URL. Inbox apps prefer their
 /// Store logo, like the egui edition.
 #[tauri::command]
@@ -271,22 +297,17 @@ pub async fn icon(app: AppHandle, path: String, name: Option<String>) -> Option<
             .map(|p| p.icon_path())
             .unwrap_or(path)
     };
-    if let Some(hit) = st.0.lock().unwrap().icons.get(&path) {
-        return hit.clone();
+    if let Some(Some(hit)) = st.0.lock().unwrap().icons.get(&path) {
+        return Some(hit.clone());
     }
     let p2 = path.clone();
-    let url = tauri::async_runtime::spawn_blocking(move || {
-        crate::win::com_init();
-        let (w, h, rgba) = crate::win::extract_icon(&p2, 96)?;
-        let img = image::RgbaImage::from_raw(w as u32, h as u32, rgba)?;
-        let mut out = std::io::Cursor::new(Vec::new());
-        img.write_to(&mut out, image::ImageFormat::Png).ok()?;
-        Some(format!("data:image/png;base64,{}", b64(&out.into_inner())))
-    })
-    .await
-    .ok()
-    .flatten();
-    st.0.lock().unwrap().icons.insert(path, url.clone());
+    let url = tauri::async_runtime::spawn_blocking(move || extract_icon_png(p2))
+        .await
+        .ok()
+        .flatten();
+    if let Some(ref u) = url {
+        st.0.lock().unwrap().icons.insert(path, Some(u.clone()));
+    }
     url
 }
 
@@ -705,6 +726,16 @@ pub fn widgets_list(app: AppHandle) -> Value {
 pub async fn set_widget_open(app: AppHandle, id: String, open: bool) {
     windows_mgr::log(&format!("{id}: {} from the interface", if open { "shown" } else { "hidden" }));
     windows_mgr::set_open(&app, &id, open);
+}
+
+#[tauri::command]
+pub async fn sync_widget_widths(app: AppHandle, width: f64) {
+    windows_mgr::sync_widget_widths(&app, width);
+}
+
+#[tauri::command]
+pub async fn reset_layout(app: AppHandle, id: Option<String>) {
+    windows_mgr::reset_layout(&app, id.as_deref());
 }
 
 #[tauri::command]

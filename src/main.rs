@@ -128,6 +128,8 @@ fn main() {
             commands::wallpaper,
             commands::widgets_list,
             commands::set_widget_open,
+            commands::sync_widget_widths,
+            commands::reset_layout,
             commands::open_widget_settings,
             commands::open_widgets_panel,
             commands::open_spotlight,

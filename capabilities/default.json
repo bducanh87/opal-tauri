@@ -51,6 +51,8 @@
     "allow-wallpaper",
     "allow-widgets-list",
     "allow-set-widget-open",
+    "allow-sync-widget-widths",
+    "allow-reset-layout",
     "allow-open-widget-settings",
     "allow-open-widgets-panel",
     "allow-close-self",

@@ -440,3 +440,12 @@ pub fn beep() {
         let _ = MessageBeep(MB_ICONASTERISK);
     }
 }
+
+/// Global mouse cursor position in physical screen pixels.
+pub fn cursor_pos() -> Option<(i32, i32)> {
+    use windows::Win32::Foundation::POINT;
+    use windows::Win32::UI::WindowsAndMessaging::GetCursorPos;
+    let mut pt = POINT::default();
+    unsafe { GetCursorPos(&mut pt).ok()? };
+    Some((pt.x, pt.y))
+}

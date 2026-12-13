@@ -35,6 +35,8 @@ fn main() {
         "wallpaper",
         "widgets_list",
         "set_widget_open",
+        "sync_widget_widths",
+        "reset_layout",
         "open_widget_settings",
         "open_widgets_panel",
         "open_spotlight",
