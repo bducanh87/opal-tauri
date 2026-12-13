@@ -210,11 +210,17 @@ async function setSizeTo(k) {
 function sizeClasses() {
   const w = plate.offsetWidth, h = plate.offsetHeight, b = document.body.classList;
   if (PANEL || WID === "launcher" || !w || !h) { b.toggle("narrow", w < 250); b.toggle("wide", w >= 330); b.toggle("tall", h >= 300); return; }
-  // Any size works: the best-fitting standard layout is scaled to the
-  // frame, so a widget dragged larger grows instead of leaving gaps.
-  const f = fit(w, h);
-  b.toggle("narrow", f.k === "s"); b.toggle("wide", f.k !== "s"); b.toggle("tall", f.k === "l");
-  body.style.zoom = clamp(f.z, 0.7, 3).toFixed(3);
+  // 4 balanced shapes: small square, portrait (narrow+tall), landscape (wide), large.
+  // Keep zoom gentle so resizing reveals more content cleanly instead of giant text or voids.
+  const narrow = w < 268;
+  const tall = h >= 256;
+  b.toggle("narrow", narrow);
+  b.toggle("wide", !narrow);
+  b.toggle("tall", tall);
+  const bw = narrow ? 172 : 348;
+  const bh = tall ? (narrow ? 286 : 348) : 164;
+  const z = Math.min(w / bw, h / bh);
+  body.style.zoom = clamp(z, 0.78, 1.25).toFixed(3);
 }
 
 // ------------------------------------------------------------- chrome --
@@ -336,6 +342,10 @@ async function renderCalendar() {
   calView ||= new Date(today.getFullYear(), today.getMonth(), 1);
   calSel ||= today;
   let data = { config: { weekStartsOn: 1 }, events: [], status: "" };
+  let lunarText = "";
+  invoke("lunar_today").then(l => {
+    if (l?.lunar) { lunarText = `${l.lunar.day}/${l.lunar.month} Âm lịch · ${l.yearCanChi || ""}`.replace(/ · $/, ""); draw(); }
+  }).catch(() => {});
   const iso = d => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
   const eventsOn = d => { const k = iso(d); return data.events.filter(e => e.date <= k && k < (e.end > e.date ? e.end : e.date + "~")); };
   const colors = ["var(--blue)", "var(--green)", "var(--orange)", "var(--indigo)"];
@@ -351,17 +361,32 @@ async function renderCalendar() {
       const cls = ["d", d.getMonth() !== calView.getMonth() && "off", +d === +today && "td", +d === +calSel && "sel", eventsOn(d).length && "has"].filter(Boolean).join(" ");
       grid += `<span class="${cls}" data-t="${+d}"><em>${d.getDate()}</em></span>`;
     }
+    // Compact 7-day strip for small square size so it never looks empty.
+    const wLead = (calSel.getDay() - ws + 7) % 7;
+    const wStart = new Date(calSel); wStart.setDate(calSel.getDate() - wLead);
+    let wk = "";
+    for (let i = 0; i < 7; i++) {
+      const d = new Date(wStart); d.setDate(wStart.getDate() + i);
+      const cls = ["wk-d", +d === +today && "td", +d === +calSel && "sel", eventsOn(d).length && "has"].filter(Boolean).join(" ");
+      wk += `<span class="${cls}" data-t="${+d}"><small>${names[d.getDay()]}</small><em>${d.getDate()}</em></span>`;
+    }
     const evs = eventsOn(calSel);
     const evHTML = evs.length
       ? evs.slice(0, 3).map((e, i) => `<div class="ev"><i style="background:${colors[i % 4]}"></i><div class="grow"><b class="ell">${esc(e.title)}</b><span>${e.time ? e.time.slice(0, 5) : "Cả ngày"}</span></div></div>`).join("")
-      : `<span class="faint" style="font-size:12px">${esc(data.status && !data.events.length ? data.status : "Không có sự kiện")}</span>`;
+      : `<div class="ev-empty">${esc(data.status && !data.events.length ? data.status : "Không có sự kiện")}</div>`;
+    const isTodaySel = +calSel === +today;
     body.innerHTML = `<div class="pad"><div class="cal">
-      <div class="day"><div class="cap">${calSel.toLocaleDateString("vi-VN", { weekday: "long" })}</div><div class="big" style="margin-top:2px">${calSel.getDate()}</div><div class="evs">${evHTML}</div></div>
+      <div class="day">
+        <div class="day-head"><div class="cap">${calSel.toLocaleDateString("vi-VN", { weekday: "long" })} · T${calSel.getMonth() + 1}</div>
+        <div class="day-num"><div class="big">${calSel.getDate()}</div>${isTodaySel && lunarText ? `<div class="day-lunar ell">${esc(lunarText)}</div>` : `<div class="day-lunar">${calSel.getFullYear()}</div>`}</div></div>
+        <div class="wk-strip">${wk}</div>
+        <div class="evs">${evHTML}</div>
+      </div>
       <div class="month"><div class="nav"><b>Tháng ${calView.getMonth() + 1}</b><span class="faint" style="font-size:11.5px;margin-right:4px">${calView.getFullYear()}</span>
         <button id="pm">${IC.left}</button><button id="nm">${IC.right}</button></div><div class="mo">${grid}</div></div></div></div>`;
     $("#pm").onclick = () => { calView = new Date(calView.getFullYear(), calView.getMonth() - 1, 1); draw(); };
     $("#nm").onclick = () => { calView = new Date(calView.getFullYear(), calView.getMonth() + 1, 1); draw(); };
-    $$(".mo .d").forEach(c => c.onclick = () => { calSel = new Date(+c.dataset.t); draw(); });
+    $$(".mo .d, .wk-strip .wk-d").forEach(c => c.onclick = () => { calSel = new Date(+c.dataset.t); calView = new Date(calSel.getFullYear(), calSel.getMonth(), 1); draw(); });
     $(".month .nav b").ondblclick = () => { calView = new Date(today.getFullYear(), today.getMonth(), 1); calSel = today; draw(); };
   };
   const load = async () => { data = await invoke("calendar_get"); draw(); };
@@ -461,17 +486,19 @@ async function renderMusic() {
     setTint(n.cover ? `url('${n.cover}') center/cover` : "linear-gradient(160deg,#c84664,#46142d)", { onart: true, blur: !!n.cover });
     const cur = q.findIndex(x => x.current);
     body.innerHTML = `<div class="mu"><div class="mu-now"><div class="mu-glow"></div><div class="art" style="${n.cover ? `background-image:url('${esc(n.cover)}')` : ""}">${n.cover ? "" : IC.note}</div>
-      <div class="mu-info grow"><div><div class="cap mu-cap" style="color:var(--ink2)">${esc(n.src)}<span class="wave"><i></i><i></i><i></i><i></i><i></i></span></div><div class="mu-title ell">${esc(n.title)}</div><div class="ell dim">${esc(n.artist || "")}</div></div>
+      <div class="mu-info grow"><div><div class="cap mu-cap" style="color:var(--ink2)">${esc(n.src)}${n.playing ? `<span class="wave"><i></i><i></i><i></i><i></i><i></i></span>` : ""}</div><div class="mu-title ell">${esc(n.title)}</div><div class="ell dim">${esc(n.artist || "")}</div></div>
         <div>${n.len > 1 ? `<div class="prog" id="seek"><i id="bar"></i></div><div class="mu-times"><span id="pos">0:00</span><span>${fmt(n.len)}</span></div>` : ""}</div>
         <div class="mu-ctl"><button class="x" id="ox" title="Mở YouTube Music">${IC.ext}</button><button data-c="prev">${IC.prev}</button><button class="pp" data-c="play">${n.playing ? IC.pause : IC.play}</button><button data-c="next">${IC.next}</button><button class="x ${big() ? "on" : ""}" id="ql" title="Danh sách phát">${IC.queue}</button></div></div></div>
       ${big() ? `<div class="mu-q"><div class="row" style="padding:0 6px 6px"><b class="cap" style="color:var(--ink2)">Danh sách phát</b><span class="faint" style="font-size:11px">${q.length} bài</span></div>
-        <div class="scroll">${q.length ? q.map((x, i) => `<div class="qrow ${i === cur ? "cur" : ""}" data-qi="${i}"><div class="th" style="${x.thumb ? `background-image:url('${esc(x.thumb)}')` : ""}"></div><div class="grow"><b class="ell">${esc(x.title)}</b><small class="ell">${esc([x.artist, x.duration].filter(Boolean).join(" · "))}</small></div></div>`).join("")
+        <div class="scroll">${q.length ? q.map((x, i) => `<div class="qrow ${i === cur ? "cur" : ""}" data-qi="${i}"><div class="th" style="${x.thumb ? `background-image:url('${esc(x.thumb)}')` : ""}">${i === cur && n.playing ? `<span class="qeq"><i></i><i></i><i></i></span>` : ""}</div><div class="grow"><b class="ell">${esc(x.title)}</b><small class="ell">${esc([x.artist, x.duration].filter(Boolean).join(" · "))}</small></div></div>`).join("")
           : `<div class="empty" style="font-size:12px">${fromYtm() ? "Danh sách trống" : "Mở YouTube Music của Opal để xem danh sách đang nghe"}</div>`}</div></div>` : ""}</div>`;
     $$("[data-c]").forEach(b => b.onclick = () => cmd(b.dataset.c));
     $$("[data-qi]").forEach(b => b.onclick = () => cmd("queue", +b.dataset.qi));
     $("#ox").onclick = openPlayer;
     $("#ql").onclick = () => setSizeTo(big() ? "m" : "l");   // the playlist lives in the large size
     if ($("#seek")) $("#seek").onclick = e => { if (!n.seek) return; const r = e.currentTarget.getBoundingClientRect(); cmd("seek", n.start + (e.clientX - r.left) / r.width * n.len); };
+    const curRow = $(".qrow.cur");
+    if (curRow) curRow.scrollIntoView({ block: "nearest", behavior: "smooth" });
     tick();
   };
   const tick = () => {
@@ -644,8 +671,9 @@ async function renderNotes() {
       return;
     }
     const sorted = [...notes].sort((a, b) => (b.pinned - a.pinned) || (b.updatedAt - a.updatedAt));
-    body.innerHTML = `<div class="nt-h">${IC.folder}<span class="grow">Ghi chú</span><button id="ad" title="Ghi chú mới">${IC.plus}</button></div>
-      <div class="nt-list scroll">${sorted.map((n, i) => { const [first, ...rest] = n.text.trim().split("\n"); return `<div class="nt-item" data-i="${i}"><b class="ell">${n.pinned ? "📌 " : ""}${esc(first || "Ghi chú mới")}</b><small class="ell">${ago(n.updatedAt)} · ${esc(rest.join(" ").trim() || "Không có nội dung khác")}</small></div>`; }).join("") || `<div class="empty">Chưa có ghi chú</div>`}</div>`;
+    const nCol = c => ({ amber: "#ffd60a", yellow: "#ffd60a", rose: "#ff7aa8", pink: "#ff7aa8", blue: "#5ac8fa", green: "#4cd964", purple: "#a5a2ff", orange: "#ffb340" }[c] || "#ffd60a");
+    body.innerHTML = `<div class="nt-h">${IC.folder}<span class="grow">Ghi chú</span><span class="nt-cnt">${sorted.length}</span><button id="ad" title="Ghi chú mới">${IC.plus}</button></div>
+      <div class="nt-list scroll">${sorted.map((n, i) => { const [first, ...rest] = n.text.trim().split("\n"); return `<div class="nt-item ${n.pinned ? "pin" : ""}" data-i="${i}" style="--nc:${nCol(n.color)}"><div class="nt-row"><b class="ell grow">${esc(first || "Ghi chú mới")}</b>${n.pinned ? `<span class="nt-pin" title="Đã ghim">${IC.pin}</span>` : ""}</div><small class="ell">${ago(n.updatedAt)} · ${esc(rest.join(" ").trim() || "Không có nội dung khác")}</small></div>`; }).join("") || `<div class="empty">Chưa có ghi chú</div>`}</div>`;
     $$(".nt-item").forEach(el => el.onclick = () => { editing = sorted[+el.dataset.i]; draw(); });
     $("#ad").onclick = () => { const now = Date.now(); editing = { id: Math.random().toString(36).slice(2) + now.toString(36), text: "", color: "amber", pinned: false, createdAt: now, updatedAt: now }; notes.push(editing); draw(); };
   };

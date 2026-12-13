@@ -77,6 +77,8 @@ Cách dùng nguồn thứ hai:
 3. Trên widget: bìa bài đang phát ở giữa, bài trước và bài sau ở hai bên. Bấm nút danh sách để mở **PLAYLIST**; bấm vào bài nào là phát bài đó.
 4. Bấm **X** trên cửa sổ YouTube Music chỉ ẩn cửa sổ, **nhạc vẫn phát**. Muốn tắt hẳn: chuột phải icon khay → **Stop YouTube Music**.
 
+Opal ẩn một số vùng quảng cáo và tự bấm **Bỏ qua quảng cáo** khi nút này xuất hiện trong cửa sổ YouTube Music. Cách này phụ thuộc vào giao diện YouTube; quảng cáo video có thể vẫn hiển thị.
+
 **Hiệu ứng theo nhạc:** sóng nhạc trong ô bài đang phát nhảy theo các dải tần, bìa giữa nhún theo tiếng bass, quầng sáng sau bìa sáng theo độ lớn. Opal nghe âm thanh đang phát ra loa (không dùng micro), nên hiệu ứng chạy với mọi nguồn nhạc. Việc này chỉ chạy khi widget Music đang hiện trên màn hình. Tắt trong cài đặt Music → **Hiệu ứng theo nhạc**.
 
 ## Cài đặt
