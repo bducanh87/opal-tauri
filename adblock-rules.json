@@ -1,0 +1,38 @@
+{
+  "version": 1,
+  "adKeys": [
+    "adPlacements",
+    "playerAds",
+    "adSlots",
+    "adBreakParams",
+    "adBreakHeartbeatParams"
+  ],
+  "adUrlPatterns": [
+    "/pagead/",
+    "/ptracking",
+    "/api/stats/ads",
+    "/get_midroll_info",
+    "/youtubei/v1/ad_break",
+    "doubleclick.net",
+    "googlesyndication.com",
+    "googleadservices.com"
+  ],
+  "hideSelectors": [
+    ".ytp-ad-overlay-container",
+    ".ytp-ad-text-overlay",
+    ".ytp-ad-module",
+    ".ytp-ad-player-overlay",
+    ".ytp-ad-player-overlay-layout",
+    "ytmusic-player-page .ad-container",
+    "ytmusic-mealbar-promo-renderer",
+    "ytmusic-statement-banner-renderer",
+    "ytmusic-popup-container tp-yt-paper-dialog:has(ytmusic-mealbar-promo-renderer)"
+  ],
+  "skipSelectors": [
+    ".ytp-skip-ad-button",
+    ".ytp-ad-skip-button",
+    ".ytp-ad-skip-button-modern",
+    ".ytp-ad-skip-button-slot button",
+    "[class*=\"skip-ad\"] button"
+  ]
+}
