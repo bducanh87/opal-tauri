@@ -449,3 +449,9 @@ pub fn cursor_pos() -> Option<(i32, i32)> {
     unsafe { GetCursorPos(&mut pt).ok()? };
     Some((pt.x, pt.y))
 }
+
+/// True while the primary (left) mouse button is currently held down.
+pub fn left_mouse_down() -> bool {
+    use windows::Win32::UI::Input::KeyboardAndMouse::{GetAsyncKeyState, VK_LBUTTON};
+    unsafe { GetAsyncKeyState(VK_LBUTTON.0 as i32) < 0 }
+}

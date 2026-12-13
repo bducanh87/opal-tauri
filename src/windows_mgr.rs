@@ -495,60 +495,179 @@ pub fn setup(app: &AppHandle) -> tauri::Result<()> {
             }
         }
     });
-    // Global edge watcher for Auto-hide Dock: reveals the Dock when the mouse
-    // reaches its screen edge (even over other windows) and hides it after leaving.
+    // Global watcher for the Dock:
+    // 1) Drag-to-edge snapping (top / bottom / left / right) only AFTER the
+    //    left mouse button is released, so dragging is never interrupted mid-flight.
+    // 2) Auto-hide: hides the Dock window when idle and raises + reveals it
+    //    when the cursor reaches its screen edge (even over other windows).
     let app3 = app.clone();
     std::thread::spawn(move || {
-        let mut shown = false;
+        let mut was_enabled = false;
+        let mut shown = true;
         let mut left_at: Option<std::time::Instant> = None;
+        let mut hide_at: Option<std::time::Instant> = None;
+        let mut drag_start_pos: Option<(i32, i32)> = None;
+        let mut dragged = false;
+        let mut last_pos_name = String::new();
         loop {
-            let (auto_hide, pos_name) = {
+            let (is_grid, auto_hide, pos_name) = {
                 let st = app3.state::<AppState>();
                 let store = st.0.lock().unwrap();
                 let ex = &store.state.settings.extra;
                 let grid = ex.get("dockLayout").and_then(serde_json::Value::as_str) == Some("grid");
                 let ah = !grid && ex.get("dockAutoHide").and_then(serde_json::Value::as_bool).unwrap_or(false);
                 let pos = ex.get("dockPosition").and_then(serde_json::Value::as_str).unwrap_or("bottom").to_string();
-                (ah, pos)
+                (grid, ah, pos)
             };
-            if !auto_hide {
-                if shown {
-                    shown = false;
-                    left_at = None;
-                }
-                std::thread::sleep(Duration::from_millis(400));
-                continue;
-            }
-            std::thread::sleep(Duration::from_millis(75));
-            let Some(win) = app3.get_webview_window("w-launcher") else { continue };
-            let (Some((cx, cy)), Some((wx, wy, ww, wh))) = (crate::win::cursor_pos(), crate::win::work_area()) else { continue };
-            let (Ok(wpos), Ok(wsize)) = (win.outer_position(), win.outer_size()) else { continue };
-            let edge = 8;
-            let at_edge = match pos_name.as_str() {
-                "top" => cy <= wy + edge && cx >= wpos.x - 20 && cx <= wpos.x + wsize.width as i32 + 20,
-                "left" => cx <= wx + edge && cy >= wpos.y - 20 && cy <= wpos.y + wsize.height as i32 + 20,
-                "right" => cx >= wx + ww - edge && cy >= wpos.y - 20 && cy <= wpos.y + wsize.height as i32 + 20,
-                _ => cy >= wy + wh - edge && cx >= wpos.x - 20 && cx <= wpos.x + wsize.width as i32 + 20,
-            };
-            let inside = cx >= wpos.x - 16 && cx <= wpos.x + wsize.width as i32 + 16 && cy >= wpos.y - 16 && cy <= wpos.y + wsize.height as i32 + 16;
-            if at_edge || (shown && inside) {
+            if !last_pos_name.is_empty() && last_pos_name != pos_name {
+                // Edge changed: keep Dock visible so fitDock runs cleanly and user sees it land.
+                shown = true;
                 left_at = None;
-                if !shown {
-                    shown = true;
-                    touch("w-launcher");
+                hide_at = None;
+                if let Some(win) = app3.get_webview_window("w-launcher") {
+                    let _ = win.show();
                     if let Ok(h) = win.hwnd() {
                         crate::win::raise(h.0 as isize);
                     }
                     let _ = tauri::Emitter::emit_to(&app3, "w-launcher", "dock-peek", true);
                 }
-            } else if shown {
-                let since = *left_at.get_or_insert_with(std::time::Instant::now);
-                if since.elapsed() >= Duration::from_millis(450) {
-                    shown = false;
-                    left_at = None;
-                    let _ = tauri::Emitter::emit_to(&app3, "w-launcher", "dock-peek", false);
+            }
+            last_pos_name = pos_name.clone();
+            if !auto_hide && was_enabled {
+                was_enabled = false;
+                shown = true;
+                left_at = None;
+                hide_at = None;
+                if let Some(win) = app3.get_webview_window("w-launcher") {
+                    let _ = win.show();
+                    let _ = tauri::Emitter::emit_to(&app3, "w-launcher", "dock-peek", true);
                 }
             }
+            if is_grid {
+                drag_start_pos = None;
+                dragged = false;
+                std::thread::sleep(Duration::from_millis(250));
+                continue;
+            }
+            let Some(win) = app3.get_webview_window("w-launcher") else {
+                std::thread::sleep(Duration::from_millis(200));
+                continue;
+            };
+
+            let lmb = crate::win::left_mouse_down();
+            if let (Ok(wpos), Ok(wsize), Some((wx, wy, ww, wh))) = (win.outer_position(), win.outer_size(), crate::win::work_area()) {
+                if lmb {
+                    match drag_start_pos {
+                        None => drag_start_pos = Some((wpos.x, wpos.y)),
+                        Some((sx, sy)) if (wpos.x - sx).abs() > 12 || (wpos.y - sy).abs() > 12 => {
+                            dragged = true;
+                            left_at = None;
+                            hide_at = None;
+                        }
+                        _ => {}
+                    }
+                } else {
+                    if dragged {
+                        dragged = false;
+                        // Snap cleanly to whichever of the 4 screen edges the cursor dropped nearest to.
+                        let (cx, cy) = crate::win::cursor_pos().unwrap_or((
+                            wpos.x + wsize.width as i32 / 2,
+                            wpos.y + wsize.height as i32 / 2,
+                        ));
+                        let dt = ((cy - wy).max(0) as f64) / (wh.max(1) as f64);
+                        let db = ((wy + wh - cy).max(0) as f64) / (wh.max(1) as f64);
+                        let dl = ((cx - wx).max(0) as f64) / (ww.max(1) as f64);
+                        let dr = ((wx + ww - cx).max(0) as f64) / (ww.max(1) as f64);
+                        let mut edges = [("top", dt), ("bottom", db), ("left", dl), ("right", dr)];
+                        edges.sort_by(|a, b| a.1.total_cmp(&b.1));
+                        let nearest = edges[0].0;
+                        if nearest != pos_name {
+                            let updated = {
+                                let st = app3.state::<AppState>();
+                                let mut store = st.0.lock().unwrap();
+                                store.state.settings.extra.insert("dockPosition".into(), serde_json::Value::String(nearest.into()));
+                                store.state.save();
+                                store.state.settings.clone()
+                            };
+                            let _ = tauri::Emitter::emit(&app3, "settings-changed", &updated);
+                        } else {
+                            // Same edge: snap flush back against the edge so it never stays floating or clipped.
+                            let _ = tauri::Emitter::emit_to(&app3, "w-launcher", "dock-snap", nearest);
+                        }
+                    }
+                    drag_start_pos = None;
+                }
+
+                let docked_at_edge = match pos_name.as_str() {
+                    "top" => wpos.y <= wy + 28,
+                    "left" => wpos.x <= wx + 28,
+                    "right" => wpos.x + wsize.width as i32 >= wx + ww - 28,
+                    _ => wpos.y + wsize.height as i32 >= wy + wh - 28,
+                };
+                if auto_hide && !docked_at_edge {
+                    // Never auto-hide while the Dock is floating freely away from screen edges.
+                    left_at = None;
+                    hide_at = None;
+                    if !shown {
+                        shown = true;
+                        let _ = win.show();
+                        let _ = tauri::Emitter::emit_to(&app3, "w-launcher", "dock-peek", true);
+                    }
+                } else if auto_hide {
+                    if !was_enabled {
+                        was_enabled = true;
+                        shown = false;
+                        left_at = None;
+                        let _ = tauri::Emitter::emit_to(&app3, "w-launcher", "dock-peek", false);
+                        hide_at = Some(std::time::Instant::now() + Duration::from_millis(240));
+                    }
+                    if let Some(t) = hide_at {
+                        if std::time::Instant::now() >= t {
+                            hide_at = None;
+                            if !shown && !dragged {
+                                let _ = win.hide();
+                            }
+                        }
+                    }
+                    if let Some((cx, cy)) = crate::win::cursor_pos() {
+                        let (w_left, w_top, w_right, w_bottom) = (
+                            wpos.x,
+                            wpos.y,
+                            wpos.x + wsize.width as i32,
+                            wpos.y + wsize.height as i32,
+                        );
+                        let at_edge = match pos_name.as_str() {
+                            "top" => cy <= wy + 8 && cx >= wx + 60 && cx <= wx + ww - 60,
+                            "left" => cx <= wx + 8 && cy >= wy + 60 && cy <= wy + wh - 60,
+                            "right" => cx >= wx + ww - 8 && cy >= wy + 60 && cy <= wy + wh - 60,
+                            _ => cy >= wy + wh - 10 && cy <= wy + wh + 6 && cx >= wx + 60 && cx <= wx + ww - 60,
+                        };
+                        let inside = cx >= w_left && cx <= w_right && cy >= w_top && cy <= w_bottom;
+                        if dragged || at_edge || (shown && inside) {
+                            left_at = None;
+                            hide_at = None;
+                            if !shown {
+                                shown = true;
+                                touch("w-launcher");
+                                let _ = win.show();
+                                if let Ok(h) = win.hwnd() {
+                                    crate::win::raise(h.0 as isize);
+                                }
+                                let _ = tauri::Emitter::emit_to(&app3, "w-launcher", "dock-peek", true);
+                            }
+                        } else if shown {
+                            let since = *left_at.get_or_insert_with(std::time::Instant::now);
+                            if since.elapsed() >= Duration::from_millis(420) {
+                                shown = false;
+                                left_at = None;
+                                let _ = tauri::Emitter::emit_to(&app3, "w-launcher", "dock-peek", false);
+                                hide_at = Some(std::time::Instant::now() + Duration::from_millis(240));
+                            }
+                        }
+                    }
+                }
+            }
+            std::thread::sleep(Duration::from_millis(65));
         }
     });
 

@@ -807,7 +807,7 @@ async function renderDock() {
     document.body.classList.add("dock");
     if (dockPos === "top") document.body.classList.add("dock-top");
     if (vert) document.body.classList.add("dock-v", dockPos === "left" ? "dock-left" : "dock-right");
-    if (autoHide) document.body.classList.add("dock-autohide", "dock-hidden");
+    if (autoHide) document.body.classList.add("dock-autohide");
     const today = new Date();
     const calGlyph = `<span class="cal-live"><small>T${today.getMonth() + 1}</small><b>${pad(today.getDate())}</b></span>`;
     body.innerHTML = `${items.map(appHTML).join("")}${items.length ? '<div class="dsep"></div>' : ""}
@@ -882,16 +882,14 @@ async function renderDock() {
     addEventListener("pointermove", track, { passive: true }); document.documentElement.addEventListener("pointerleave", calm);
     teardown.push(() => { removeEventListener("pointermove", track); document.documentElement.removeEventListener("pointerleave", calm); cancelAnimationFrame(raf); plate.style.removeProperty("--bx"); plate.style.removeProperty("--by"); });
     if (autoHide) {
-      let hideT = 0;
-      const showDock = () => { clearTimeout(hideT); document.body.classList.remove("dock-hidden"); };
-      const hideDock = () => { clearTimeout(hideT); if (!$("#menu").hidden) return; hideT = setTimeout(() => document.body.classList.add("dock-hidden"), 420); };
-      const onEnter = () => showDock();
-      const onLeave = () => hideDock();
-      document.documentElement.addEventListener("pointerenter", onEnter);
-      document.documentElement.addEventListener("pointerleave", onLeave);
-      const unPeek = await listen("dock-peek", e => { if (e.payload) showDock(); else { clearTimeout(hideT); if ($("#menu").hidden) document.body.classList.add("dock-hidden"); } });
-      teardown.push(() => { clearTimeout(hideT); document.documentElement.removeEventListener("pointerenter", onEnter); document.documentElement.removeEventListener("pointerleave", onLeave); unPeek(); });
+      const unPeek = await listen("dock-peek", e => {
+        if (e.payload) document.body.classList.remove("dock-hidden");
+        else if ($("#menu").hidden) document.body.classList.add("dock-hidden");
+      });
+      teardown.push(unPeek);
     }
+    const unSnap = await listen("dock-snap", e => { lastDockPos = "__snap__"; fitDock(isz, e.payload || dockPos); });
+    teardown.push(unSnap);
     fitDock(isz, dockPos);
   }
   teardown.push(await listen("state-changed", () => render()));
