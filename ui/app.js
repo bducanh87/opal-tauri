@@ -1051,7 +1051,9 @@ async function renderSettingsPanel(w) {
   if (w === "system") own = fld("Tốc độ mạng", sw("x.systemShowNetwork", ex.systemShowNetwork));
   if (w === "lunar") own = fld("Giờ hoàng đạo", sw("x.lunarShowHours", ex.lunarShowHours)) + fld("Tiết khí", sw("x.lunarShowTerm", ex.lunarShowTerm));
   if (w === "countdown") own = fld("Tết Nguyên Đán", sw("x.countdownShowTet", ex.countdownShowTet)) + fld("Rằm và Mùng 1", sw("x.countdownShowMoon", ex.countdownShowMoon));
-  if (w === "music") own = fld("Hiệu ứng theo nhạc", sw("musicFx", S.musicFx !== false), "Sóng nhạc và bìa nhún theo âm thanh đang phát") + fld("YouTube Music", `<button class="btn" id="ytm">Mở</button>`, "Cửa sổ riêng của Opal, có danh sách phát");
+  if (w === "music") own = fld("Hiệu ứng theo nhạc", sw("musicFx", S.musicFx !== false), "Sóng nhạc và bìa nhún theo âm thanh đang phát")
+    + fld("Phím tắt điều khiển nhạc", sw("musicHotkeys", S.musicHotkeys !== false), "Fn + phím media (Phát/Qua/Lùi) và Ctrl+Alt+Space/←/→")
+    + fld("YouTube Music", `<button class="btn" id="ytm">Mở</button>`, "Cửa sổ riêng của Opal, có danh sách phát");
 
   const glass = w === "launcher"
     ? fld("Kiểu kính", seg("glassStyle", GLASS, S.glassStyle || "clear")) + fld("Giao diện", seg("appearance", [["auto", "Tự động"], ["light", "Sáng"], ["dark", "Tối"]], S.appearance || "auto"), "Áp dụng cho kính phủ màu và nền đặc")

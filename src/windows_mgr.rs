@@ -551,6 +551,74 @@ pub fn setup(app: &AppHandle) -> tauri::Result<()> {
             }
         }
     });
+
+    // Global media hotkeys: hardware Fn + media keys (VK_MEDIA_*) plus
+    // Ctrl+Alt+Space / Left / Right. Routes to Opal's YouTube Music window
+    // when open, or Windows media sessions otherwise.
+    let app4 = app.clone();
+    std::thread::spawn(move || {
+        use windows::Win32::Foundation::HWND;
+        use windows::Win32::UI::Input::KeyboardAndMouse::{
+            HOT_KEY_MODIFIERS, MOD_ALT, MOD_CONTROL, MOD_NOREPEAT, RegisterHotKey, UnregisterHotKey,
+            VK_LEFT, VK_MEDIA_NEXT_TRACK, VK_MEDIA_PLAY_PAUSE, VK_MEDIA_PREV_TRACK, VK_RIGHT, VK_SPACE,
+        };
+        use windows::Win32::UI::WindowsAndMessaging::{MSG, PM_REMOVE, PeekMessageW, WM_HOTKEY};
+
+        let bindings: [(i32, HOT_KEY_MODIFIERS, u32); 6] = [
+            (1, MOD_NOREPEAT, VK_MEDIA_PLAY_PAUSE.0 as u32),
+            (2, MOD_NOREPEAT, VK_MEDIA_NEXT_TRACK.0 as u32),
+            (3, MOD_NOREPEAT, VK_MEDIA_PREV_TRACK.0 as u32),
+            (4, MOD_CONTROL | MOD_ALT | MOD_NOREPEAT, VK_SPACE.0 as u32),
+            (5, MOD_CONTROL | MOD_ALT | MOD_NOREPEAT, VK_RIGHT.0 as u32),
+            (6, MOD_CONTROL | MOD_ALT | MOD_NOREPEAT, VK_LEFT.0 as u32),
+        ];
+
+        let mut registered = false;
+        let mut msg = MSG::default();
+        loop {
+            let enabled = {
+                let st = app4.state::<AppState>();
+                let store = st.0.lock().unwrap();
+                store.state.settings.extra.get("musicHotkeys").and_then(serde_json::Value::as_bool).unwrap_or(true)
+            };
+            if enabled && !registered {
+                unsafe {
+                    for (id, mods, vk) in bindings {
+                        let _ = RegisterHotKey(HWND::default(), id, mods, vk);
+                    }
+                }
+                registered = true;
+            } else if !enabled && registered {
+                unsafe {
+                    for (id, _, _) in bindings {
+                        let _ = UnregisterHotKey(HWND::default(), id);
+                    }
+                }
+                registered = false;
+            }
+            if registered {
+                unsafe {
+                    while PeekMessageW(&mut msg, HWND::default(), WM_HOTKEY, WM_HOTKEY, PM_REMOVE).as_bool() {
+                        let id = msg.wParam.0 as i32;
+                        let (ytm_act, media_cmd) = match id {
+                            1 | 4 => ("play", crate::media::Command::PlayPause),
+                            2 | 5 => ("next", crate::media::Command::Next),
+                            3 | 6 => ("prev", crate::media::Command::Previous),
+                            _ => continue,
+                        };
+                        if app4.get_webview_window(crate::ytm::LABEL).is_some() {
+                            let _ = crate::ytm::ytm_control(app4.clone(), ytm_act.into(), None);
+                        } else {
+                            app4.state::<crate::media::Media>().send(media_cmd);
+                        }
+                    }
+                }
+                std::thread::sleep(Duration::from_millis(35));
+            } else {
+                std::thread::sleep(Duration::from_millis(350));
+            }
+        }
+    });
     Ok(())
 }
 
