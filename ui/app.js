@@ -470,6 +470,7 @@ async function renderMusic() {
   const cmd = (action, value) => (fromYtm() ? invoke("ytm_control", { action, arg: value }) : invoke("media_command", { action, value }))
     .catch(e => toast(String(e))).then(() => setTimeout(poll, 350));
   const openPlayer = () => invoke("ytm_open").catch(e => toast(String(e)));
+  const openLocalPlayer = () => invoke("open_player", { which: "wmp" }).catch(e => toast(String(e)));
   const now = () => fromYtm()
     ? { title: ytm.title, artist: ytm.artist, cover: ytm.cover, playing: ytm.playing, src: "YouTube Music", pos: ytm.position, len: ytm.duration, seek: ytm.duration > 0, start: 0 }
     : snap?.now ? { title: snap.now.title, artist: snap.now.artist || snap.now.album, cover: snap.cover, playing: snap.now.playing, src: snap.now.app || "Đang phát", pos: snap.now.position - snap.now.start, len: snap.now.duration - snap.now.start, seek: snap.now.can_seek && snap.now.duration - snap.now.start > 1, start: snap.now.start } : null;
@@ -477,10 +478,11 @@ async function renderMusic() {
     const n = now(), q = fromYtm() ? (ytm.queue || []) : [];
     if (!n) {
       setTint("linear-gradient(160deg,#c84664,#46142d)", { onart: true });
-      body.innerHTML = `<div class="mu"><div class="mu-now"><div class="art no-drag" id="oa" title="Mở YouTube Music">${IC.note}</div><div class="mu-info grow"><div><div class="cap" style="color:var(--ink2)">Nhạc</div><div class="mu-title">Chưa phát gì</div><div class="dim mu-hint">Phát nhạc ở bất kỳ ứng dụng nào</div></div>
-        <div class="row"><button class="btn" id="op">Mở YouTube Music</button></div></div></div>
-        ${big() ? `<div class="mu-q"><div class="empty" style="font-size:12px">Mở YouTube Music của Opal để nghe và xem danh sách phát ở đây.<br>Nhạc từ ứng dụng khác chỉ hiện bài đang phát.</div></div>` : ""}</div>`;
+      body.innerHTML = `<div class="mu"><div class="mu-now"><div class="art no-drag" id="oa" title="Mở YouTube Music">${IC.note}</div><div class="mu-info grow"><div><div class="cap" style="color:var(--ink2)">Nhạc</div><div class="mu-title">Chưa phát gì</div><div class="dim mu-hint">Phát nhạc online hoặc offline trên máy</div></div>
+        <div class="row" style="gap:6px;flex-wrap:wrap"><button class="btn" id="op">YouTube Music</button><button class="btn" id="opl" title="Mở Windows Media Player (offline)">Nhạc trên máy</button></div></div></div>
+        ${big() ? `<div class="mu-q"><div class="empty" style="font-size:12px">Mở YouTube Music của Opal để nghe online kèm danh sách phát.<br>Không có mạng? Bấm <b>Nhạc trên máy</b> để nghe nhạc offline.</div></div>` : ""}</div>`;
       $("#op").onclick = $("#oa").onclick = openPlayer;
+      $("#opl").onclick = openLocalPlayer;
       return;
     }
     setTint(n.cover ? `url('${n.cover}') center/cover` : "linear-gradient(160deg,#c84664,#46142d)", { onart: true, blur: !!n.cover });
@@ -1051,7 +1053,8 @@ async function renderSettingsPanel(w) {
   if (w === "countdown") own = fld("Tết Nguyên Đán", sw("x.countdownShowTet", ex.countdownShowTet)) + fld("Rằm và Mùng 1", sw("x.countdownShowMoon", ex.countdownShowMoon));
   if (w === "music") own = fld("Hiệu ứng theo nhạc", sw("musicFx", S.musicFx !== false), "Sóng nhạc và bìa nhún theo âm thanh đang phát")
     + fld("Phím tắt điều khiển nhạc", sw("musicHotkeys", S.musicHotkeys !== false), "Fn + phím media (Phát/Qua/Lùi) và Ctrl+Alt+Space/←/→")
-    + fld("YouTube Music", `<button class="btn" id="ytm">Mở</button>`, "Cửa sổ riêng của Opal, có danh sách phát");
+    + fld("YouTube Music", `<button class="btn" id="ytm">Mở</button>`, "Cửa sổ riêng của Opal, có danh sách phát")
+    + fld("Nhạc trên máy (Offline)", `<button class="btn" id="wmp">Mở</button>`, "Mở Windows Media Player khi không có mạng");
 
   const glass = w === "launcher"
     ? fld("Kiểu kính", seg("glassStyle", GLASS, S.glassStyle || "clear")) + fld("Giao diện", seg("appearance", [["auto", "Tự động"], ["light", "Sáng"], ["dark", "Tối"]], S.appearance || "auto"), "Áp dụng cho kính phủ màu và nền đặc")
@@ -1092,6 +1095,7 @@ async function renderSettingsPanel(w) {
   $$("[data-tint]").forEach(b => b.onclick = () => { S.glassTint = b.dataset.tint; $$("[data-tint]").forEach(x => x.classList.toggle("on", x === b)); saveSettings(true); applyGlass(); });
   if ($("#pickf")) $("#pickf").onclick = async () => { const f = await invoke("pick_folder"); if (f) { await updateExtras(e => e.photosFolder = f); render(); } };
   if ($("#ytm")) $("#ytm").onclick = () => invoke("ytm_open");
+  if ($("#wmp")) $("#wmp").onclick = () => invoke("open_player", { which: "wmp" }).catch(e => toast(String(e)));
   if ($("#hide")) $("#hide").onclick = () => { invoke("set_widget_open", { id: w, open: false }); invoke("close_self"); };
   if ($("#wp")) $("#wp").onclick = () => invoke("open_widgets_panel");
   $("#done").onclick = $("#x").onclick = () => invoke("close_self");
